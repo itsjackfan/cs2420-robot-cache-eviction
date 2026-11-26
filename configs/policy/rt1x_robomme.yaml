@@ -8,6 +8,7 @@ policy:
   obs_horizon: ${data.obs_horizon}
   pretrained: false   # every weight comes from init
   init: ${oc.env:RCE_DATA_DIR,data}/rt1x/rt1x_torch.pt
+  delta: true         # absolute targets: per-step motion < 1 token bin (arm never moved); RT-1 was trained on deltas
 data:
   obs_horizon: 15
   action_horizon: 15

@@ -66,7 +66,29 @@ def test_loss_ignores_invalid_steps():
     assert torch.allclose(p.compute_loss(b)["loss"], loss)
 
 
+def test_delta_loss_depends_only_on_action_minus_state():
+    p = RT1XPolicy(obs_horizon=2, pretrained=False, lang_cache="unused", delta=True).eval()
+    b = batch()
+    b["state"][..., :6] = torch.rand(2, 2, 6)
+    loss = p.compute_loss(b)["loss"]
+    b["state"][..., :3] += 0.3
+    b["action"][..., :3] += 0.3
+    assert torch.allclose(p.compute_loss(b)["loss"], loss)
+
+
+def test_delta_predict_adds_current_pose():
+    p = RT1XPolicy(obs_horizon=2, pretrained=False, lang_cache="unused", delta=True).eval()
+    p.set_action_stats(torch.zeros(7), torch.full((7,), 1e-3))
+    b = batch()
+    b["state"][:, -1, :3] = torch.tensor([0.1, -0.2, 0.5])
+    action_BPA = p.predict_action(b)
+    assert action_BPA.shape == (2, 1, 7)
+    assert (action_BPA[:, 0, :3] - b["state"][:, -1, :3]).abs().max() <= 3e-3 + 1e-6  # delta within +-3 std
+    assert ((action_BPA[..., 3] >= 0) & (action_BPA[..., 3] < 2 * torch.pi)).all()  # roll wrapped as in training
+
+
 def test_hydra_config():
     cfg = compose(["data=robomme", "eval=robomme", "policy=rt1x_robomme"])
     assert cfg.data.obs_horizon == 15 and cfg.data.action_horizon == 15 and cfg.data.task.action_offset == 14
     assert cfg.data.task.obs_stride == 1 and cfg.eval.n_action_steps == 1 and cfg.policy.obs_horizon == 15
+    assert cfg.policy.delta

@@ -39,6 +39,13 @@ def wrap_roll(action_NA):
     return action_NA
 
 
+def to_delta(action_NA, state_NS):
+    """Absolute eef action -> target minus current eef pose, rotations wrapped into [-pi, pi); gripper kept absolute."""
+    d_N6 = action_NA[..., :6] - state_NS[..., :6]
+    d_N6[..., 3:] = (d_N6[..., 3:] + np.pi) % (2 * np.pi) - np.pi
+    return np.concatenate([d_N6, action_NA[..., 6:]], -1)
+
+
 def convert(src, dst):
     """Raw record_dataset_<task>.h5 (one group per timestep, uncompressed, with depth) -> converted file (above)."""
     jpegs = h5py.vlen_dtype(np.uint8)
@@ -81,6 +88,10 @@ class RoboMMETask(Dataset):
     def actions(self):
         with h5py.File(self.path) as f:
             return wrap_roll(np.concatenate([f[d]["action"][:][~f[d]["video"][:]] for d in self.demos]))
+
+    def deltas(self):
+        with h5py.File(self.path) as f:
+            return np.concatenate([to_delta(f[d]["action"][:], f[d]["state"][:])[~f[d]["video"][:]] for d in self.demos])
 
     def __len__(self):
         return len(self.index)

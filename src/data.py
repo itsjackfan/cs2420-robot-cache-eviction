@@ -95,7 +95,8 @@ def build_datasets(cfg, root):
     return ConcatDataset(train), ConcatDataset(test)
 
 
-def action_stats(dataset):
-    """Per-dim mean, std [A] over every action the dataset's tasks train on (Task.actions())."""
-    actions_NA = np.concatenate([task.actions() for task in dataset.datasets])
+def action_stats(dataset, delta=False):
+    """Per-dim mean, std [A] over every action the dataset's tasks train on (Task.actions(), or Task.deltas():
+    target minus current pose)."""
+    actions_NA = np.concatenate([task.deltas() if delta else task.actions() for task in dataset.datasets])
     return actions_NA.mean(0), actions_NA.std(0)

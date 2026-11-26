@@ -108,6 +108,16 @@ def test_action_stats_execution_steps_only(rcfg, robomme_root):
     assert np.isclose(mean_A[3], 3.14, atol=0.01) and std_A[3] < 0.01  # roll unimodal after the [0, 2pi) wrap
 
 
+def test_delta_stats_are_action_minus_current_pose(rcfg, robomme_root):
+    train, _ = build_datasets(rcfg, robomme_root)
+    deltas_NA = np.concatenate([task.deltas() for task in train.datasets])
+    assert deltas_NA.shape == (2 * 3 * (N - VIDEO), 7)
+    assert np.allclose(deltas_NA[:N - VIDEO, 0], 0)  # episode 0: action x = k = state x
+    assert np.allclose(deltas_NA[:, 3], 0, atol=0.01)  # roll stored at +-pi (action) vs 3.14 (state): wrapped difference
+    mean_A, _ = action_stats(train, delta=True)
+    assert np.isclose(mean_A[0], 100)  # mean over episodes 0, 1, 2
+
+
 def test_roll_wrapped_into_0_2pi(rcfg, robomme_root):
     train, _ = build_datasets(rcfg, robomme_root)
     roll = np.concatenate([train[i]["action"][:, 3] for i in range(len(train))])

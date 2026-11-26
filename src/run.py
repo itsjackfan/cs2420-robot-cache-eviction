@@ -20,7 +20,7 @@ def main(cfg):
     root = stage(resolve_root(cfg), cfg)
     train_set, test_set = build_datasets(cfg, root)
     policy = instantiate(cfg.policy)
-    policy.set_action_stats(*(torch.as_tensor(x, dtype=torch.float32) for x in action_stats(train_set)))
+    policy.set_action_stats(*(torch.as_tensor(x, dtype=torch.float32) for x in action_stats(train_set, cfg.policy.get("delta", False))))
     if cfg.get("init_from"):  # a finished run's latest.pt; keys absent there (new modules) keep their init
         policy.load_state_dict(checkpoint.load(cfg.init_from)["policy"], strict=False)
     policy.to(cfg.device)

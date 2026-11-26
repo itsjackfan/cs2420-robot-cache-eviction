@@ -38,6 +38,13 @@ def to_units(action_BA, mean_A, std_A):
     return torch.cat([(action_BA[..., :6] - mean_A[:6]) / std_A[:6], action_BA[..., 6:]], -1) * SCALE_A.to(action_BA)
 
 
+def to_delta(action_BOA, state_BOS):
+    """Absolute eef action -> target minus current eef pose, rotations wrapped into [-pi, pi) (src.robomme.to_delta)."""
+    d_BO6 = action_BOA[..., :6] - state_BOS[..., :6]
+    d_BO6 = torch.cat([d_BO6[..., :3], (d_BO6[..., 3:] + math.pi) % (2 * math.pi) - math.pi], -1)
+    return torch.cat([d_BO6, action_BOA[..., 6:]], -1)
+
+
 def tokenize(action_BA, mean_A, std_A, vocab=VOCAB):
     """raw action [..., A] -> rt-1 tokens [..., K]: clip to bounds, int((x - low) / (high - low) * (vocab - 1))."""
     x = torch.cat([to_units(action_BA, mean_A, std_A), torch.zeros_like(action_BA[..., :3])], -1)
@@ -162,10 +169,11 @@ class Block(nn.Module):
 
 class RT1XPolicy(Policy):
     def __init__(self, lang_cache: str, obs_horizon: int = 15, pretrained: bool = True, layers: int = 8,
-                 init: str | None = None):
-        """pretrained: ImageNet EfficientNet-B3; init: converted RT-1-X state_dict (.pt), loaded over everything."""
+                 init: str | None = None, delta: bool = False):
+        """pretrained: ImageNet EfficientNet-B3; init: converted RT-1-X state_dict (.pt), loaded over everything;
+        delta: tokens encode target minus current eef pose (action stats must be delta stats)."""
         super().__init__()
-        self.O, self.lang_cache = obs_horizon, lang_cache
+        self.O, self.lang_cache, self.delta = obs_horizon, lang_cache, delta
         self.tokenizer = ImageTokenizer(pretrained)
         self.inp = nn.Linear(D, D)
         self.pos = nn.Linear(obs_horizon * (I + K), D)  # Dense over one_hot(position)
@@ -220,11 +228,17 @@ class RT1XPolicy(Policy):
     def compute_loss(self, batch):
         """Cross-entropy over the K action tokens of every valid step; batch["action"] [B, O, A] is aligned with the
         obs window, batch["action_valid"] [B, O] masks steps without a label (conditioning video)."""
-        tokens_BOK = tokenize(batch["action"], self.action_mean_A, self.action_std_A)
+        action_BOA = to_delta(batch["action"], batch["state"]) if self.delta else batch["action"]
+        tokens_BOK = tokenize(action_BOA, self.action_mean_A, self.action_std_A)
         ce_BOK = F.cross_entropy(rearrange(self.action_logits(batch), "b o k u -> b u o k"), tokens_BOK, reduction="none")
         valid_BO1 = batch["action_valid"][..., None].float()
         return {"loss": (ce_BOK * valid_BO1).sum() / (valid_BO1.sum() * K)}
 
     @torch.no_grad()
     def predict_action(self, obs):
-        return detokenize(self.action_logits(obs)[:, -1].argmax(-1), self.action_mean_A, self.action_std_A)[:, None]
+        action_BA = detokenize(self.action_logits(obs)[:, -1].argmax(-1), self.action_mean_A, self.action_std_A)
+        if self.delta:
+            pose_B6 = action_BA[:, :6] + obs["state"][:, -1, :6]
+            pose_B6[:, 3] %= 2 * math.pi  # roll convention of the absolute training actions (src.robomme.wrap_roll)
+            action_BA = torch.cat([pose_B6, action_BA[:, 6:]], -1)
+        return action_BA[:, None]
