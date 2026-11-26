@@ -101,6 +101,7 @@ PHASES:
     - Augment positive pairs with traditional CV (blurring, colour/saturation shift; NOTE: do NOT modify rotation or perspective especially for wrist and hand cams, as this might change the robot policy's inbuilt biases and mess with the model) + generative techniques and label as fine-tuning input for small diffusion model (more preparation can be done later in phase 2)
 
 - 2026-11-25 10:44 `robomme-attr-rt1x-w15`: eliminate memory module-based inductive biases and weird token-mixing and sampling behaviours that likely biased the model that was caused by the MME-VLA memory modules; run attribution tests on standard windows ONLY with no additional changes
+- 2026-11-25 10:44 `robomme-attr-rt1x-w15-delta`: fix to delta-based prediction to match RT-1-X 
 
 NOTE: this will be contingent on if image similarity signals anything;
 - 2026-11-22 22:23 `spr`: in accordance with the SPR paper, train an image encoder to contrastively learn and encode the potential next states, only with an adjusted loss that shapes to frame importance / permanence
