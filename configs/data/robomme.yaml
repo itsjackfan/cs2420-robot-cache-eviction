@@ -8,4 +8,5 @@ task:
   _partial_: true
   obs_stride: 8                    # = MME-VLA TokenDrop temporal stride
   action_offset: 0                 # action window starts at t - action_offset
+  skip_idle_start: false           # drop each demo's opening idle labels (src.robomme.motion_start)
 sources: {robomme: true}

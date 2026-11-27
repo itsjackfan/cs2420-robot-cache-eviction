@@ -12,7 +12,7 @@ from hydra.utils import instantiate
 from omegaconf import OmegaConf
 
 from src.data import build_datasets
-from src.policies.rt1x import LOW, SCALE_A, tokenize
+from src.policies.rt1x import LOW, SCALE_A, to_delta, tokenize
 
 np.set_printoptions(precision=4, suppress=True)
 torch.set_num_threads(1)
@@ -36,7 +36,8 @@ for task in test.datasets:
         logits_BOKU = policy.action_logits(b)
         p = policy.predict_action(b)[:, 0].numpy()
     ok_BO = b["action_valid"]
-    acc.append((logits_BOKU.argmax(-1) == tokenize(b["action"], mean_A, std_A))[ok_BO].float().mean(0).numpy())
+    target_BOA = to_delta(b["action"], b["state"]) if policy.delta else b["action"]
+    acc.append((logits_BOKU.argmax(-1) == tokenize(target_BOA, mean_A, std_A))[ok_BO].float().mean(0).numpy())
     s = b["state"][:, -1, :6].numpy().copy()
     s[:, 3] %= 2 * np.pi
     pred.append(p), demo.append(b["action"][:, -1].numpy()), hold.append(np.concatenate([s, b["action"][:, -1, 6:].numpy()], 1))

@@ -51,7 +51,7 @@ def label(cfg, policy, train_set, test_set, logger, evaluate):
         demos = task.demos[:cfg.train.demos_per_task]
         with h5py.File(task.path) as f:
             flags = {d: (f[d]["video"][:], f[d]["boundary"][:]) for d in demos}
-        idx = [i for i, (d, t, _) in enumerate(task.index) if d in flags and t % spacing == 0]
+        idx = [i for i, (d, t, *_) in enumerate(task.index) if d in flags and t % spacing == 0]
         mean_VHWC = task_mean_image(task.path, task.demos) if "loo" in cfg.train.signals and cfg.train.loo_replace == "mean" else None
         rows = defaultdict(list)
         for batch in DataLoader(Subset(task, idx), cfg.train.batch_size, num_workers=cfg.train.num_workers):
@@ -61,7 +61,7 @@ def label(cfg, policy, train_set, test_set, logger, evaluate):
                 rows[k].append(v.float().cpu().numpy().astype(np.float16 if k.endswith("_token") or k.startswith("attn") else np.float32))
         meta = defaultdict(list)
         for i in idx:
-            d, t, _ = task.index[i]
+            d, t, *_ = task.index[i]
             frame_O = np.clip(t - stride * np.arange(O - 1, -1, -1), 0, None)
             video_N, boundary_N = flags[d]
             meta["frame"].append(frame_O), meta["video"].append(video_N[frame_O]), meta["boundary"].append(boundary_N[frame_O])

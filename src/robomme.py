@@ -46,6 +46,16 @@ def to_delta(action_NA, state_NS):
     return np.concatenate([d_N6, action_NA[..., 6:]], -1)
 
 
+def motion_start(action_NA, state_NS, pos=5e-4, rot=2e-3):
+    """First step whose label moves: position delta >= 0.5 mm, rotation delta >= 0.002 rad, or a gripper change.
+    10 of 16 tasks open with ~8 idle labels, which made RT-1-X hold still at the start pose."""
+    d_NA = to_delta(action_NA, state_NS)
+    grip_N = action_NA[:, 6]
+    moves_N = (np.linalg.norm(d_NA[:, :3], axis=1) >= pos) | (np.abs(d_NA[:, 3:6]).max(1) >= rot)
+    moves_N |= np.r_[False, grip_N[1:] != grip_N[:-1]]
+    return int(np.argmax(moves_N)) if moves_N.any() else len(moves_N)
+
+
 def convert(src, dst):
     """Raw record_dataset_<task>.h5 (one group per timestep, uncompressed, with depth) -> converted file (above)."""
     jpegs = h5py.vlen_dtype(np.uint8)
@@ -70,15 +80,19 @@ class RoboMMETask(Dataset):
     """One converted task file. Samples at execution steps t only (no loss on the conditioning video); the obs window
     ends at t with stride obs_stride and may reach into the video (first frame repeated); the action window starts at
     t - action_offset (last action repeated; offset O - 1 at stride 1 = one action per obs frame, as RT-1).
-    -> state [O, S] f32, image [O, V, H, W, C] u8, action [P, A] f32, action_valid [P] bool (False before frame 0 or
-    on video frames), lang str."""
+    skip_idle_start: samples and labels start at the demo's first moving step (motion_start), not its first execution step.
+    -> state [O, S] f32, image [O, V, H, W, C] u8, action [P, A] f32, action_valid [P] bool (False before the first
+    labeled step or on video frames), lang str."""
 
-    def __init__(self, path, demos, obs_horizon, action_horizon, obs_stride=1, action_offset=0):
+    def __init__(self, path, demos, obs_horizon, action_horizon, obs_stride=1, action_offset=0, skip_idle_start=False):
         self.path, self.demos, self.O, self.P, self.stride = path, demos, obs_horizon, action_horizon, obs_stride
-        self.offset = action_offset
+        self.offset, self.index = action_offset, []
         with h5py.File(path) as f:
             self.lang = {d: f[d].attrs["lang"] for d in demos}
-            self.index = [(d, int(t), len(f[d]["action"])) for d in demos for t in np.flatnonzero(~f[d]["video"][:])]
+            for d in demos:
+                exe = np.flatnonzero(~f[d]["video"][:])
+                m = motion_start(f[d]["action"][:][exe], f[d]["state"][:][exe]) if skip_idle_start else 0
+                self.index += [(d, int(t), len(f[d]["action"]), int(exe[min(m, len(exe) - 1)])) for t in exe[m:]]
 
     @staticmethod
     def demos_in(path):
@@ -97,7 +111,7 @@ class RoboMMETask(Dataset):
         return len(self.index)
 
     def __getitem__(self, i):
-        d, t, n = self.index[i]
+        d, t, n, first = self.index[i]
         obs_t_O = np.clip(t - self.stride * np.arange(self.O - 1, -1, -1), 0, None)
         act_t_P = np.arange(t - self.offset, t - self.offset + self.P)
         with h5py.File(self.path) as f:  # opened per item: h5py handles don't survive DataLoader workers
@@ -105,7 +119,7 @@ class RoboMMETask(Dataset):
             clip_P = np.clip(act_t_P, 0, n - 1)
             image_OVHWC = np.stack([np.stack([decode(j) for j in window(g[v], obs_t_O)]) for v in ("front", "wrist")], 1)
             return dict(state=window(g["state"], obs_t_O), image=image_OVHWC, action=wrap_roll(window(g["action"], clip_P)),
-                        action_valid=(act_t_P >= 0) & ~window(g["video"], clip_P), lang=self.lang[d])
+                        action_valid=(act_t_P >= first) & ~window(g["video"], clip_P), lang=self.lang[d])
 
 
 def frames(obs):

@@ -13,7 +13,7 @@ from hydra.utils import instantiate
 from src.config import compose
 from src.data import action_stats, build_datasets
 from src.policies.baseline import NoOpPolicy
-from src.robomme import RoboMMETask, convert, evaluate, to_env
+from src.robomme import RoboMMETask, convert, evaluate, motion_start, to_env
 
 H = W = 32
 N, VIDEO = 12, 3  # steps per raw episode; the first VIDEO are conditioning-video frames
@@ -116,6 +116,29 @@ def test_delta_stats_are_action_minus_current_pose(rcfg, robomme_root):
     assert np.allclose(deltas_NA[:, 3], 0, atol=0.01)  # roll stored at +-pi (action) vs 3.14 (state): wrapped difference
     mean_A, _ = action_stats(train, delta=True)
     assert np.isclose(mean_A[0], 100)  # mean over episodes 0, 1, 2
+
+
+def test_motion_start_skips_opening_idle_run():
+    state_NS = np.zeros((6, 8), np.float32)
+    action_NA = np.zeros((6, 7), np.float32)
+    action_NA[:, 6] = -1
+    action_NA[3:, 0] = 0.01  # moves 1 cm from step 3
+    action_NA[5, :] = 0  # later idle steps stay
+    action_NA[5, 6] = -1
+    assert motion_start(action_NA, state_NS) == 3
+    action_NA[1, 6] = 1  # a gripper change counts as motion
+    assert motion_start(action_NA, state_NS) == 1
+
+
+def test_skip_idle_start_drops_samples_and_labels_before_motion(rcfg, robomme_root, monkeypatch):
+    monkeypatch.setattr("src.robomme.motion_start", lambda action_NA, state_NS: 2)  # first 2 execution steps idle
+    rcfg.data.task.skip_idle_start = True
+    rcfg.data.obs_horizon, rcfg.data.action_horizon, rcfg.data.task.obs_stride, rcfg.data.task.action_offset = 3, 3, 1, 2
+    train, _ = build_datasets(rcfg, robomme_root)
+    assert len(train) == 2 * 3 * (N - VIDEO - 2)
+    s = train[0]  # first sample = execution step 2 = frame VIDEO + 2
+    assert s["action"][:, 0].tolist() == [VIDEO + 1, VIDEO + 2, VIDEO + 3]
+    assert s["action_valid"].tolist() == [False, False, True]  # idle steps carry no loss
 
 
 def test_roll_wrapped_into_0_2pi(rcfg, robomme_root):
