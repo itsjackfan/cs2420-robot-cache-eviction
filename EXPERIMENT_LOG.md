@@ -104,6 +104,9 @@ PHASES:
 - 2026-11-25 10:44 `robomme-attr-rt1x-w15-delta`: fix to delta-based prediction to match RT-1-X 
 - 2026-11-25 10:44 `robomme-attr-rt1x-w15-delta-noidle`: fix eliminating idle frames to minimise hold prediction signal
 - 2026-11-25 10:44 `robomme-attr-rt1x-w15-delta-noidle-50k`: 50k on the fix training run
+- 2026-11-28 11:26 `robomme-attr-rt1x-w15-delta-noidle-10k-eval`: 10k eval to check learning rate differences
+- 2026-11-28 11-26 `robomme-attr-rt1x-w15-delta-noidle-10k-eval`: 10k eval to check learning rate differences
+- 2026-11-28 11-26 `robomme-attr-rt1x-w15-delta-noidle-1e-4`: 20k training steps on lower lr to prevent overfitting
 
 NOTE: this will be contingent on if image similarity signals anything;
 - 2026-11-22 22:23 `spr`: in accordance with the SPR paper, train an image encoder to contrastively learn and encode the potential next states, only with an adjusted loss that shapes to frame importance / permanence
