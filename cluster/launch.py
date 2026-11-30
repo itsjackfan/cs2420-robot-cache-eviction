@@ -18,6 +18,7 @@ LOG = ROOT / "EXPERIMENT_LOG.md"
 OUT = Path(os.environ.get("RCE_OUT_ROOT", ROOT / "outputs"))
 # gpu_requeue denies kempner_* accounts; kempner_rtx = RTX PRO 6000 (Blackwell), not preemptible
 QUEUES = [("kempner_rtx", "kempner_ydu_lab")]
+EXCLUDE = "holygpu8a19102,holygpu7c2313"  # GPU init / ECC failures
 
 
 def git_info():
@@ -43,7 +44,7 @@ def sbatch(run_dir, name, partition, account, after=""):
     """-> job id. after: job id this run waits on (afterok), e.g. the run whose latest.pt it loads via init_from."""
     dep = [f"--dependency=afterok:{after}"] if after else []
     out = subprocess.run(["sbatch", "--parsable", f"--job-name={name}", f"--output={run_dir}/slurm-%j.out",
-                          f"--partition={partition}", f"--account={account}", *dep, str(ROOT / "cluster/run.sbatch"),
+                          f"--partition={partition}", f"--account={account}", f"--exclude={EXCLUDE}", *dep, str(ROOT / "cluster/run.sbatch"),
                           str(run_dir / "config.yaml")], cwd=ROOT, check=True, capture_output=True, text=True)
     return out.stdout.strip().split(";")[0]
 
