@@ -1,9 +1,9 @@
 diff --git a/examples/robomme/causal.py b/examples/robomme/causal.py
 new file mode 100644
-index 0000000..9aba99e
+index 0000000..28df92d
 --- /dev/null
 +++ b/examples/robomme/causal.py
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,149 @@
 +"""robomme-causal-frame-attr for MME-VLA (32-frame memory): src/causal.py with the sampled memory in place of the window.
 +Per episode: one base rollout; at `branches` random policy calls, a random subset of `frames` past memory frames;
 +continuations from the same simulator state (replay of the base rollout's joint actions) with no frame removed
@@ -124,8 +124,10 @@ index 0000000..9aba99e
 +            elif args.select == "attn_norm":
 +                arms = [("attn", [o]) for o in top[:args.frames]]
 +            else:
-+                arms = [arm for k in args.ks for arm in
-+                        ((f"attn{k}", top[:k]), (f"window{k}", slots[(start := rng.integers(len(slots) - k + 1)):start + k]))]
++                arms = []
++                for k in args.ks:
++                    start = rng.integers(len(slots) - k + 1)
++                    arms += [(f"attn{k}", top[:k]), (f"window{k}", slots[start:start + k])]
 +            for name, slots_k in [("none", []), *arms]:
 +                drop = window_O[list(slots_k)]
 +                for m in range(args.rollouts):

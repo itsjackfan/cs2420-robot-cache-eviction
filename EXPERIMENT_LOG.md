@@ -113,6 +113,7 @@ We should run this ablation across all RoboMME tasks for all 3 models; we should
 - 2026-11-29  `robomme-causal-frame-attr-smoke-octo-w4`
  `robomme-causal-frame-attr-smoke-rt1x-w15` `robomme-causal-frame-attr-octo-w4`
  `robomme-causal-frame-attr-rt1x-w15` `robomme-causal-frame-attr-mme-vla`: frame-causal attribution for all 3 models
+- 2026-11-29 `robomme-causal-frame-attr-mme-vla-attnnorm` `robomme-causal-frame-attr-mme-vla-multi`: more ablations
 
 NOTE: this will be contingent on if image similarity signals anything;
 - 2026-11-22 22:23 `spr`: in accordance with the SPR paper, train an image encoder to contrastively learn and encode the potential next states, only with an adjusted loss that shapes to frame importance / permanence
