@@ -5,12 +5,12 @@ defaults:
   - train: default
   - _self_
 
-name: ???      # set by launcher; must appear as `name` in EXPERIMENT_LOG.md
-run_dir: ???   # set by launcher: $RCE_OUT_ROOT/<branch>/<name>
+exp: ???       # set by launcher: the `## <exp>` heading of the ablation's tag in EXPERIMENT_LOG.md
+name: ???      # set by launcher: <ablation>[_<key>=<val>...]
+run_dir: ???   # set by launcher: <root>/<user>/<project>/<exp>/outputs/<name>
 seed: 0
 device: cuda
 git:
   branch: ???
   commit: ???
-  dirty: ???
 wandb: {project: cs2420-robot-cache-eviction, entity: jackfandev-harvard-university, mode: online}

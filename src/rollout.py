@@ -5,6 +5,7 @@ from collections import deque
 from functools import partial
 from pathlib import Path
 import os
+import sys
 import time
 
 import h5py
@@ -15,9 +16,10 @@ import yaml
 NOOP_A = np.array([0, 0, 0, 0, 0, 0, -1], np.float32)
 
 
-def configure_libero():
-    # LIBERO otherwise prompts for configuration on first import. LIBERO_ROOT = clone from cluster/setup.sh.
-    base = Path(os.environ["LIBERO_ROOT"]) / "libero/libero"
+def configure_libero(libero_root):
+    # LIBERO otherwise prompts for configuration on first import. libero_root = clone from compute/setup.sh.
+    sys.path.insert(0, str(libero_root))
+    base = Path(libero_root) / "libero/libero"
     folder = Path(os.environ.get("LIBERO_CONFIG_PATH", Path.home() / ".libero"))
     folder.mkdir(parents=True, exist_ok=True)
     datasets = Path(os.environ.get("TMPDIR", "/tmp")) / "libero-datasets"
@@ -27,8 +29,8 @@ def configure_libero():
     (folder / "config.yaml").write_text(yaml.safe_dump(config))
 
 
-def libero_tasks(suite):
-    configure_libero()
+def libero_tasks(suite, libero_root):
+    configure_libero(libero_root)
     from libero.libero import benchmark
     from libero.libero.envs import OffScreenRenderEnv
     bench = benchmark.get_benchmark_dict()[suite](task_order_index=0)
@@ -97,12 +99,12 @@ def episode(env, policy, init_state_X, instruction, cfg, max_steps, record):
 
 
 def evaluate(policy, cfg, root):
-    """-> {split}/{suite}/{mean_score,video}, {split}/{mean_score,mean_reward,control_hz}. Gated by cfg.eval.suites."""
+    """-> {split}/{suite}/{mean_score,video}, {split}/{mean_score,mean_reward,perf/control_hz}. Gated by cfg.eval.suites."""
     was_training = policy.training
     policy.eval()
     results = {}  # (split, suite) -> [episode]
     for suite in (s for s, on in cfg.eval.suites.items() if on):
-        for task in libero_tasks(suite):
+        for task in libero_tasks(suite, cfg.data.libero_root):
             env = task["make_env"]()
             init_states = {"train": demo_init_states(Path(root) / suite / f"{task['name']}_demo.hdf5", cfg.eval.n_train),
                            "test": task["init_states"][:cfg.eval.n_test]}
@@ -126,5 +128,5 @@ def evaluate(policy, cfg, root):
         if split_eps:
             metrics[f"{split}/mean_score"] = float(np.mean([e["score"] for e in split_eps]))
             metrics[f"{split}/mean_reward"] = float(np.mean([e["reward"] for e in split_eps]))
-            metrics[f"{split}/control_hz"] = sum(e["steps"] for e in split_eps) / sum(e["infer_s"] for e in split_eps)
+            metrics[f"{split}/perf/control_hz"] = sum(e["steps"] for e in split_eps) / sum(e["infer_s"] for e in split_eps)
     return metrics

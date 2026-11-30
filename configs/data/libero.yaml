@@ -1,6 +1,7 @@
 repo_id: yifengzhu-hf/LIBERO-datasets
 root: null                              # local dir with <suite>/*.hdf5; null -> HF download
-download_dir: ${oc.env:RCE_DATA_DIR,data}/LIBERO  # downloaded once, shared by all runs
+download_dir: ???                       # set by compute/launch.py: <root>/<user>/<project>/data/LIBERO
+libero_root: ???                        # set by compute/launch.py: <root>/<user>/<project>/LIBERO
 obs_horizon: 2
 action_horizon: 16
 val_ratio: 0.1                          # last demos of each task -> test/loss
