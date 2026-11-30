@@ -27,7 +27,7 @@ Pull results when needed (skip checkpoints):
 
 ## Run (humans only)
 
-1. Work in a worktree (from the main checkout): `git worktree add .claude/worktrees/<exp> -b <exp>`, then copy `.env` in.
+1. Work in a worktree (from the main checkout): `git worktree add .codex/worktrees/<exp> -b <exp>`, then copy `.env` in.
 2. Add a line containing `` `<ablation>` `` to [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md) saying what it tests. The launcher refuses unlogged names.
 3. Commit (syncs), then launch on a login node:
    ```bash
