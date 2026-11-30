@@ -341,7 +341,7 @@ index 781c24a..9bd4bbc 100644
          encoded = einops.rearrange(encoded, "B T K G H -> B T (K G) H")
  
 diff --git a/src/mme_vla_suite/policies/policy.py b/src/mme_vla_suite/policies/policy.py
-index 9d7c430..159f15b 100644
+index 9d7c430..b857ff3 100644
 --- a/src/mme_vla_suite/policies/policy.py
 +++ b/src/mme_vla_suite/policies/policy.py
 @@ -1,4 +1,5 @@
@@ -350,7 +350,7 @@ index 9d7c430..159f15b 100644
  import time
  from typing import Any, TypeAlias
  
-@@ -11,10 +12,16 @@ from openpi import transforms as _transforms
+@@ -11,10 +12,32 @@ from openpi import transforms as _transforms
  from openpi.shared import array_typing as at
  from openpi.shared import nnx_utils
  
@@ -361,13 +361,29 @@ index 9d7c430..159f15b 100644
  
 +CAUSAL_K, CAUSAL_EVERY = 4, 4  # robomme-large-attr: frames masked per causal check; check every n-th call
 +BANZHAF_K = 32  # random keep-sets per checked call (Banzhaf sampling)
-+EVICT = os.environ.get("EVICT", "")  # teacher-evict-*: "top" / "rand" evicts CAUSAL_K memory frames on every call
++# teacher-evict-*: closed-loop memory eviction on every call. MEM_SEL scores valid memory frames (attn = attention share,
++# attn_norm = attention share / SLOT_ATTN, recent = newer slot, uniform = evenly spaced, random); MEM_EVICT=n evicts the n
++# highest-scored (at most all but one), MEM_KEEP=k keeps only the k highest-scored
++MEM_SEL, MEM_EVICT, MEM_KEEP = os.environ.get("MEM_SEL", ""), int(os.environ.get("MEM_EVICT", 0)), int(os.environ.get("MEM_KEEP", 0))
++EVICT = bool(MEM_SEL)
++# robomme-large-attr mean attention per memory slot (x uniform, full-memory calls; results/train-gan/frame-importance)
++SLOT_ATTN = np.array([2.146, 1.846, 1.548, 1.341, 1.239, 1.081, 0.981, 0.938, 1.002, 0.808, 0.688, 0.65, 0.651, 0.588,
++                      0.542, 0.5, 0.526, 0.478, 0.445, 0.433, 0.485, 0.573, 0.517, 0.527, 0.573, 0.836, 1.104, 1.211,
++                      1.582, 2.177, 2.288, 1.695])
++
++
++def frame_scores(sel, attn_F, idx_F, step_idx):
++    """-> score per valid frame idx_F (higher = evicted first / kept first)."""
++    share = attn_F[idx_F] / attn_F[idx_F].sum() * len(idx_F)
++    return {"attn": share, "attn_norm": share / SLOT_ATTN[idx_F], "recent": idx_F.astype(float),
++            "uniform": np.isin(np.arange(len(idx_F)), np.round(np.linspace(0, len(idx_F) - 1, MEM_KEEP))).astype(float),
++            "random": np.random.default_rng(step_idx).random(len(idx_F))}[sel]
 +
 +
  class MME_VLA_Policy:
      def __init__(
          self,
-@@ -79,32 +86,135 @@ class MME_VLA_Policy:
+@@ -79,32 +102,136 @@ class MME_VLA_Policy:
              assert len(self.mem_buffer._history_feats) > 0, \
                  "history feats is empty, add buffer first"
                                          
@@ -401,19 +417,20 @@ index 9d7c430..159f15b 100644
              "actions": self._sample_actions(sample_rng, observation, **self._sample_kwargs),
          }
 +        jax.effects_barrier()  # wait for the MemoryAttention callbacks
-+        evicted = np.full(CAUSAL_K, -1)
++        F = self.config.budget // self.config.token_per_image
++        evicted = np.full(F, -1)
 +        if EVICT and history_gemma.MEM_ATTN:
-+            # closed-loop eviction: drop the top-k attended (EVICT=top) or k random (EVICT=rand) valid memory frames
-+            # from this call's memory and EXECUTE the resampled chunk (same noise); attention recorded is the full pass
-+            F = self.config.budget // self.config.token_per_image
++            # closed-loop eviction: drop memory frames chosen by MEM_SEL from this call's memory and EXECUTE the
++            # resampled chunk (same noise); attention recorded is the full pass
 +            mask_FT = np.asarray(raw_inputs["static_mask"]).copy().reshape(F, -1)
 +            idx_F = np.flatnonzero(mask_FT.any(-1))
-+            if len(idx_F) > CAUSAL_K:
-+                attn = list(history_gemma.MEM_ATTN)
-+                frame_attn_F = np.stack([p[0] for _, p in attn]).mean(0).reshape(F, -1).sum(-1)
-+                evicted = (idx_F[np.argsort(-frame_attn_F[idx_F])[:CAUSAL_K]] if EVICT == "top" else
-+                           np.random.default_rng(self.step_idx).choice(idx_F, CAUSAL_K, replace=False))
-+                mask_FT[evicted] = False
++            attn = list(history_gemma.MEM_ATTN)
++            frame_attn_F = np.stack([p[0] for _, p in attn]).mean(0).reshape(F, -1).sum(-1)
++            order = idx_F[np.argsort(-frame_scores(MEM_SEL, frame_attn_F, idx_F, self.step_idx), kind="stable")]
++            drop = order[:min(MEM_EVICT, len(idx_F) - 1)] if MEM_EVICT else order[MEM_KEEP:]
++            if len(drop):
++                evicted[:len(drop)] = drop
++                mask_FT[drop] = False
 +                obs_ev = HistAugObservation.from_dict(jax.tree.map(lambda x: jnp.asarray(x)[np.newaxis, ...],
 +                    self._input_transform({**raw_inputs, "static_mask": mask_FT.reshape(-1)})))
 +                outputs["actions"] = self._sample_actions(sample_rng, obs_ev, **self._sample_kwargs)

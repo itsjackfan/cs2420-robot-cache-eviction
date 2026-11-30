@@ -41,4 +41,4 @@ done
 cd examples/robomme
 $HOME/venvs/mme-vla-client/bin/python eval.py --args.port=$PORT --args.policy_name=robomme-large-attr \
   --args.model_ckpt_id=79999 --args.model_seed=7 --args.dataset=train --args.episodes=$1 \
-  --args.only_tasks="${2:-}" --args.save_dir=$OUT/eval/${3:-all} --args.attr_dir=$OUT/rollouts  # one eval dir per job
+  --args.only_tasks="${2:-}" --args.save_dir=$OUT/eval/${3:-all} --args.attr_dir=${ATTR_DIR-$OUT/rollouts}  # one eval dir per job; ATTR_DIR= skips
