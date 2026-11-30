@@ -131,6 +131,7 @@ STOPPED this experiment after 1hr, everything failed. Found a bug in usage of ac
 -2026-11-30 3:16 `mme-last32-cf10-block5-bugfix`: fixed bug, for comparison
 -2026-11-30 3:16 `mme-framesamp-cf10-bugfix`: fixed bug
 -2026-11-30 3:16 `mme-framesamp-cf10-block5-bugfix`: fixed bug
+-2026-11-30 08:57 `teacher-evict-sweep`: sweep
 
 
 # NOTES FROM HT
