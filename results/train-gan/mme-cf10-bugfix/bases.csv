@@ -1,0 +1,17 @@
+run,task,episode,score,status,steps
+mme-framesamp-cf10-block5-bugfix,BinFill,BinFill_test_e0,1,success,268
+mme-framesamp-cf10-block5-bugfix,ButtonUnmask,ButtonUnmask_test_e0,0,fail,222
+mme-framesamp-cf10-block5-bugfix,PickHighlight,PickHighlight_test_e0,0,fail,220
+mme-framesamp-cf10-block5-bugfix,VideoUnmask,VideoUnmask_test_e0,1,success,103
+mme-framesamp-cf10-bugfix,BinFill,BinFill_test_e0,1,success,268
+mme-framesamp-cf10-bugfix,ButtonUnmask,ButtonUnmask_test_e0,0,fail,222
+mme-framesamp-cf10-bugfix,PickHighlight,PickHighlight_test_e0,0,fail,219
+mme-framesamp-cf10-bugfix,VideoUnmask,VideoUnmask_test_e0,1,success,103
+mme-last32-cf10-block5-bugfix,BinFill,BinFill_test_e0,1,success,252
+mme-last32-cf10-block5-bugfix,ButtonUnmask,ButtonUnmask_test_e0,0,timeout,1301
+mme-last32-cf10-block5-bugfix,PickHighlight,PickHighlight_test_e0,0,timeout,1301
+mme-last32-cf10-block5-bugfix,VideoUnmask,VideoUnmask_test_e0,0,timeout,1301
+mme-last32-cf10-bugfix,BinFill,BinFill_test_e0,1,success,252
+mme-last32-cf10-bugfix,ButtonUnmask,ButtonUnmask_test_e0,0,timeout,1301
+mme-last32-cf10-bugfix,PickHighlight,PickHighlight_test_e0,0,timeout,1301
+mme-last32-cf10-bugfix,VideoUnmask,VideoUnmask_test_e0,0,timeout,1301

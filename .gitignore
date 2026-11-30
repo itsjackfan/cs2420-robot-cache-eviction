@@ -228,3 +228,4 @@ prompt/
 .gitinfo
 .codex/worktrees/
 .codex/config.local.toml
+/results/train-gan/mme-cf10-bugfix/**/*.npz
