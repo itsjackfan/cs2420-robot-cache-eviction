@@ -1,6 +1,8 @@
 #!/bin/bash
 # Human-run only, from ~/cs2420-robot-cache-eviction/train-gan on a FASRC login node:
 #   bash scripts/tmp_train-gan/teacher/queue_evict.sh [episodes per task, default 20]
+#   DUP=gpu_requeue:ydu_lab bash ...queue_evict.sh: also submit each still-PENDING (config, suite) there under the same
+#   job name; whichever copy starts first cancels the other (teacher.sbatch). Requeue preemption resumes from progress.json.
 # teacher-evict-sweep: MME-VLA closed-loop memory eviction on every call (teacher.sbatch + MEM_* in mme_attr.patch),
 # one job per (config, suite), kempner_rtx only, success only (no rollout dumps). Configs:
 #   threshold: teacher-evict-{top,rand}<n>, evict the n most-attended / n random frames, n = 4..28
@@ -27,9 +29,15 @@ for c in "${CONFIGS[@]}"; do
   OUT=$RCE_OUT_ROOT/train-gan/$RUN
   mkdir -p $OUT
   for s in counting permanence reference imitation; do
-    id=$(RUN=$RUN MEM_SEL=$sel MEM_EVICT=$ev MEM_KEEP=$keep ATTR_DIR= sbatch --parsable -J $RUN-$s -p kempner_rtx \
-      -A kempner_ydu_lab --exclude=$EXCLUDE -o $OUT/slurm-%j.out scripts/tmp_train-gan/teacher/teacher.sbatch \
+    if [ -n "${DUP:-}" ]; then
+      [ -n "$(squeue -u $USER -h -t PD -n $RUN-$s -o %i)" ] || continue
+      P=${DUP%%:*} A=${DUP##*:}
+    else
+      P=kempner_rtx A=kempner_ydu_lab
+    fi
+    id=$(RUN=$RUN MEM_SEL=$sel MEM_EVICT=$ev MEM_KEEP=$keep ATTR_DIR= sbatch --parsable -J $RUN-$s -p $P \
+      -A $A --exclude=$EXCLUDE -o $OUT/slurm-%j.out scripts/tmp_train-gan/teacher/teacher.sbatch \
       ${1:-20} ${SUITES[$s]} $s)
-    echo "$RUN $s $id"
+    echo "$RUN $s $P $id"
   done
 done
