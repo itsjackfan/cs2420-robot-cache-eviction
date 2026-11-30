@@ -203,26 +203,31 @@ class RT1XPolicy(Policy):
         x = F.interpolate(x, size=(RES, RES), mode="bilinear", antialias=True)
         return rearrange(x, "(b o) c h w -> b o c h w", b=image.shape[0])
 
-    def token_logits(self, x_BOCHW, ctx_BE):
+    def token_logits(self, x_BOCHW, ctx_BE, drop_O=None):
         """-> logits [B, N, U] over the full token sequence."""
         B, O = x_BOCHW.shape[:2]
         ctx = repeat(ctx_BE, "b e -> (b o) e", o=O)
         image_BOID = rearrange(self.tokenizer(rearrange(x_BOCHW, "b o c h w -> (b o) c h w"), ctx), "(b o) i d -> b o i d", b=B)
-        return self.transformer_logits(image_BOID)
+        return self.transformer_logits(image_BOID, drop_O)
 
-    def transformer_logits(self, image_BOID):
-        """image tokens [B, O, I, D] (+ zero action tokens) -> logits [B, N, U]."""
+    def transformer_logits(self, image_BOID, drop_O=None):
+        """image tokens [B, O, I, D] (+ zero action tokens) -> logits [B, N, U]. drop_O [O] bool: those slots' tokens are
+        evicted as attention keys (each still attends to itself, so no softmax row is empty)."""
         B, O = image_BOID.shape[:2]
         tokens_BOND = torch.cat([image_BOID, image_BOID.new_zeros(B, O, K, D)], 2)
         x_BND = self.inp(rearrange(tokens_BOND, "b o n d -> b (o n) d")) + self.pos.weight.T + self.pos.bias
         allow_NN = attention_mask(I, K, O).to(x_BND.device)
+        if drop_O is not None:
+            keep_N = ~repeat(drop_O, "o -> (o n)", n=I + K).to(x_BND.device)
+            eye_NN = torch.eye(len(keep_N), dtype=torch.bool, device=x_BND.device)
+            allow_NN = (allow_NN & keep_N[None]) | (eye_NN & ~keep_N[:, None])
         for block in self.blocks:
             x_BND = block(x_BND, allow_NN)
         return self.logits(x_BND)
 
-    def action_logits(self, obs):
+    def action_logits(self, obs, drop_O=None):
         """-> logits [B, O, K, U]: action k at step t is read off the token before it (last image token for k = 0)."""
-        logits_BNU = self.token_logits(self.views(obs), encode_language(self.lang_cache, obs["lang"], obs["image"].device))
+        logits_BNU = self.token_logits(self.views(obs), encode_language(self.lang_cache, obs["lang"], obs["image"].device), drop_O)
         return rearrange(logits_BNU, "b (o n) u -> b o n u", o=self.O)[:, :, I - 1:-1]
 
     def compute_loss(self, batch):
@@ -236,9 +241,16 @@ class RT1XPolicy(Policy):
 
     @torch.no_grad()
     def predict_action(self, obs):
-        action_BA = detokenize(self.action_logits(obs)[:, -1].argmax(-1), self.action_mean_A, self.action_std_A)
+        return self.act(obs, None, None)[0]
+
+    @torch.no_grad()
+    def act(self, obs, drop_O, seed):
+        """predict_action with window slots drop_O [O] bool (None = none) evicted as attention keys; argmax decoding, so
+        seed is unused. -> (action [B, 1, A], action-token logits [B, K, U])."""
+        logits_BKU = self.action_logits(obs, drop_O)[:, -1]
+        action_BA = detokenize(logits_BKU.argmax(-1), self.action_mean_A, self.action_std_A)
         if self.delta:
             pose_B6 = action_BA[:, :6] + obs["state"][:, -1, :6]
             pose_B6[:, 3] %= 2 * math.pi  # roll convention of the absolute training actions (src.robomme.wrap_roll)
             action_BA = torch.cat([pose_B6, action_BA[:, 6:]], -1)
-        return action_BA[:, None]
+        return action_BA[:, None], logits_BKU

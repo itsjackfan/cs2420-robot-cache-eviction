@@ -359,6 +359,19 @@ class OctoPolicy(Policy):
         return self.sample(self.embed(obs)[:, -1])
 
     @torch.no_grad()
+    def act(self, obs, drop_O, seed):
+        """predict_action with the patch tokens of window slots drop_O [O] bool evicted as attention keys and all sampling
+        noise drawn from seed. -> (libero action [B, P, A], None)."""
+        B, O = obs["image"].shape[:2]
+        n_patch = sum((res // 16) ** 2 for _, res in VIEWS.values())
+        per_slot = n_patch + LANG_TOKENS + 1
+        patch_ON = LANG_TOKENS + per_slot * torch.arange(O)[:, None] + torch.arange(n_patch)
+        bias_N = torch.zeros(LANG_TOKENS + per_slot * O, device=obs["image"].device)
+        bias_N[patch_ON[drop_O]] = float("-inf")
+        emb_BD = self.embed_masked(obs, bias_N.expand(B, -1))
+        return self.from_model(rearrange(self.denoise_shared(emb_BD, seed), "b (p a) -> b p a", p=self.P)), None
+
+    @torch.no_grad()
     def sample(self, emb_BD):
         """-> libero action [B, P, A]."""
         return self.from_model(rearrange(self.denoise(emb_BD), "b (p a) -> b p a", p=self.P))
