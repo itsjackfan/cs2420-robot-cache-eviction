@@ -11,7 +11,7 @@ grep -q "\`$RUN\`" EXPERIMENT_LOG.md || { echo "log \`$RUN\` in EXPERIMENT_LOG.m
 OUT=$RCE_OUT_ROOT/train-gan/$RUN
 mkdir -p $OUT
 EXCLUDE=holygpu8a19102,holygpu7c2313
-QUEUES="gpu_requeue:ydu_lab kempner_requeue:kempner_ydu_lab kempner_rtx:kempner_ydu_lab"
+QUEUES="kempner_rtx:kempner_ydu_lab"
 TASKS=${1:-BinFill,PickXtimes,SwingXtimes,StopCube,VideoUnmask,VideoUnmaskSwap,ButtonUnmask,ButtonUnmaskSwap,PickHighlight,VideoRepick,VideoPlaceButton,VideoPlaceOrder,MoveCube,InsertPeg,PatternLock,RouteStick}
 for t in ${TASKS//,/ }; do
   for q in $QUEUES; do
