@@ -1,0 +1,13 @@
+# Human-owned experiment launches. No allow rules are added.
+prefix_rule(pattern = ["sbatch"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["srun"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["salloc"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["python","cluster/launch.py"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["uv","run","python","cluster/launch.py"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["python","-m","src.run"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["uv","run","python","-m","src.run"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["modal","run"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["modal","deploy"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["uv","run","python","-m","research_infra.launch"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["python","-m","research_infra.launch"], decision = "forbidden", justification = "The user launches experiments; prepare the command instead.")
+prefix_rule(pattern = ["ssh", "fasrc", "sbatch"], decision = "forbidden", justification = "The user submits jobs; inspect queue status instead.")
