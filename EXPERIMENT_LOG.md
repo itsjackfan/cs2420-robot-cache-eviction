@@ -108,11 +108,11 @@ PHASES:
 - 2026-11-28 11-26 `robomme-attr-rt1x-w15-delta-noidle-10k-eval`: 10k eval to check learning rate differences
 - 2026-11-28 11-26 `robomme-attr-rt1x-w15-delta-noidle-1e-4`: 20k training steps on lower lr to prevent overfitting
 - 2026-11-29 `robomme-causal-frame-attr`: a causal attribution-style workflow referencing the shape-rl project; specifically, each time we try, we should select a random subset of frames. For each of those frames, we should check task success at a context point before and after that frame (we basically substitute frames for tokens)
-`robomme-causal-frame-attr-smoke-octo-w4` robomme-causal-frame-attr-smoke-rt1x-w15,
-    robomme-causal-frame-attr-octo-w4, robomme-causal-frame-attr-rt1x-w15
 
 We should run this ablation across all RoboMME tasks for all 3 models; we should, for now, do 8 rollouts per different frame arrangement per model; we can then aggregate the change in task success and average change in action magnitude as before to prove causality.
-
+- 2026-11-29  `robomme-causal-frame-attr-smoke-octo-w4`
+ `robomme-causal-frame-attr-smoke-rt1x-w15` `robomme-causal-frame-attr-octo-w4`
+ `robomme-causal-frame-attr-rt1x-w15` `robomme-causal-frame-attr-mme-vla`: frame-causal attribution for all 3 models
 
 NOTE: this will be contingent on if image similarity signals anything;
 - 2026-11-22 22:23 `spr`: in accordance with the SPR paper, train an image encoder to contrastively learn and encode the potential next states, only with an adjusted loss that shapes to frame importance / permanence
