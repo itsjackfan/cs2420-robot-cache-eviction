@@ -14,7 +14,8 @@ from plot_evict import outcomes, wilson
 
 EVICT_N = [4, 8, 12, 16, 20, 24, 28]
 KEEP_K = [1, 2, 4, 8, 16]
-EVICT = {"most-attended": "teacher-evict-top", "random": "teacher-evict-rand"}
+EVICT = {"most-attended": "teacher-evict-top", "random": "teacher-evict-rand", "newest": "teacher-evict-recent",
+         "position-normalised attention": "teacher-evict-attnnorm"}
 KEEP = {"attn_norm": "teacher-keep-attnnorm", "attn": "teacher-keep-attn", "recent": "teacher-keep-recent",
         "uniform": "teacher-keep-uniform", "random": "teacher-keep-random"}
 

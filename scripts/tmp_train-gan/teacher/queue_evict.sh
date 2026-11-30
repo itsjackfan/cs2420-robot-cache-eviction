@@ -6,6 +6,7 @@
 # teacher-evict-sweep: MME-VLA closed-loop memory eviction on every call (teacher.sbatch + MEM_* in mme_attr.patch),
 # one job per (config, suite), kempner_rtx only, success only (no rollout dumps). Configs:
 #   threshold: teacher-evict-{top,rand}<n>, evict the n most-attended / n random frames, n = 4..28
+#   controls:  teacher-evict-{recent,attnnorm}<n>, evict the n newest / n highest position-normalised attention, n = 4, 8
 #   pareto:    teacher-keep-<sel><k>, keep only the k highest-scored frames, sel = attn_norm attn recent uniform random
 # Outputs: $RCE_OUT_ROOT/train-gan/<config>/eval/<suite>/.
 set -euo pipefail
@@ -21,6 +22,7 @@ declare -A SUITES=(
 )
 CONFIGS=()
 for n in 4 8 12 16 20 24 28; do CONFIGS+=("teacher-evict-top$n attn $n 0" "teacher-evict-rand$n random $n 0"); done
+for n in 4 8; do CONFIGS+=("teacher-evict-recent$n recent $n 0" "teacher-evict-attnnorm$n attn_norm $n 0"); done
 for sel in attn_norm attn recent uniform random; do
   for k in 1 2 4 8 16; do CONFIGS+=("teacher-keep-${sel/_/}$k $sel 0 $k"); done
 done
@@ -29,6 +31,7 @@ for c in "${CONFIGS[@]}"; do
   OUT=$RCE_OUT_ROOT/train-gan/$RUN
   mkdir -p $OUT
   for s in counting permanence reference imitation; do
+    [ -f $OUT/eval/$s/robomme-large-attr/ckpt79999/seed7/log.json ] && continue  # finished
     if [ -n "${DUP:-}" ]; then
       [ -n "$(squeue -u $USER -h -t PD -n $RUN-$s -o %i)" ] || continue
       P=${DUP%%:*} A=${DUP##*:}
