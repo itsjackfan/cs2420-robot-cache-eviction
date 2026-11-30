@@ -1,3 +1,130 @@
+diff --git a/examples/robomme/causal.py b/examples/robomme/causal.py
+new file mode 100644
+index 0000000..6cc14d0
+--- /dev/null
++++ b/examples/robomme/causal.py
+@@ -0,0 +1,121 @@
++"""robomme-causal-frame-attr for MME-VLA (32-frame memory): src/causal.py with the sampled memory in place of the window.
++Per episode: one base rollout; at `branches` random policy calls, a random subset of `frames` past memory frames;
++continuations from the same simulator state (replay of the base rollout's joint actions) with no frame removed
++(frame -1) and with each frame masked out of memory (at every call if `persist`, else at the branch call only),
++`rollouts` paired seeds each. <out>/causal/<task>_e<episode>.npz in src/causal.py's row format: window = memory frame
++indices (-1 padded), logits empty, action_std = std of the base rollout's joint actions.
++Dims: O memory slots (32), P executed chunk (16), A joint action (8)."""
++import dataclasses
++from collections import defaultdict
++from pathlib import Path
++
++import numpy as np
++from openpi_client import websocket_client_policy as _websocket_client_policy
++
++from env_runner import EnvRunner
++from utils import TASK_NAME_LIST, EpisodeState, pack_buffer
++
++EXEC = 16
++
++
++@dataclasses.dataclass
++class Args:
++    port: int
++    task: str
++    out: str
++    episodes: int = 2
++    branches: int = 2
++    frames: int = 4
++    rollouts: int = 8
++    persist: bool = True
++    dataset: str = "train"
++    max_steps: int = 1300
++    seed: int = 0
++
++
++def episode(runner, e, client, args, replay_TA=(), drop=(), seed=0):
++    """-> score, error, steps, actions [T, A], decisions [(step, window [O], state [A])], first, n_video."""
++    client.reset()
++    runner.make_env(e)
++    pre = runner.get_init_obs()
++    ep = EpisodeState()
++    ep.image_buffer.extend(pre["images"]), ep.wrist_image_buffer.extend(pre["wrist_images"])
++    ep.state_buffer.extend(pre["states"])
++    ep.exec_start_idx = len(ep.image_buffer) - 1
++    out = dict(actions=[], decisions=[], first=None, n_video=ep.exec_start_idx)
++    steps, calls, flag = 0, 0, "unknown"
++    while True:
++        if not ep.action_plan:
++            if steps < len(replay_TA):
++                ep.action_plan.extend(replay_TA[steps:steps + EXEC])
++            else:
++                client.add_buffer(pack_buffer(ep.image_buffer, ep.state_buffer, ep.exec_start_idx))
++                img, wrist, state = ep.get_current_obs()
++                masked = args.persist or out["first"] is None
++                resp = client.infer({"observation/image": img, "observation/wrist_image": wrist,
++                                     "observation/state": state, "prompt": runner.task_goal,
++                                     "drop_frames": np.asarray(drop if masked else [], np.int64),
++                                     "seed": seed * 100_000 + calls})
++                chunk_PA, window_O = np.asarray(resp["actions"][:EXEC]), resp["mem_frames"]
++                if out["first"] is None:
++                    out["first"] = dict(step=steps, window=window_O, state=state, action=chunk_PA,
++                                        current=int(resp["step_idx"]))
++                out["decisions"].append((steps, window_O, state, int(resp["step_idx"])))
++                ep.action_plan.extend(chunk_PA)
++                ep.clear_buffers()
++                calls += 1
++        action = ep.action_plan.popleft()
++        obs, stop, flag = runner.step(action)
++        out["actions"].append(action)
++        steps += 1
++        if steps > args.max_steps:
++            flag = "timeout"
++            break
++        if stop:
++            break
++        ep.add_observation(*obs)
++    runner.close_env()
++    out.update(score=float(flag == "success"), error=float(flag == "error"), steps=steps,
++               actions=np.stack(out["actions"]))
++    return out
++
++
++def main(args: Args):
++    out = Path(args.out) / "causal"
++    out.mkdir(parents=True, exist_ok=True)
++    client = _websocket_client_policy.MMEVLAWebsocketClientPolicy("0.0.0.0", args.port)
++    runner = EnvRunner(args.task, str(out / "videos"), max_steps=args.max_steps, dataset=args.dataset)
++    for e in range(args.episodes):
++        path = out / f"{args.task}_e{e}.npz"
++        if path.exists():
++            continue
++        base = episode(runner, e, client, args)
++        base_state = {s: state for s, _, state, _ in base["decisions"]}
++        cands = [(s, w, cur) for s, w, _, cur in base["decisions"] if ((w >= 0) & (w != cur)).any()]
++        rng = np.random.default_rng([args.seed, TASK_NAME_LIST.index(args.task), e])
++        rows = defaultdict(list)
++        for b, i in enumerate(rng.choice(len(cands), min(args.branches, len(cands)), replace=False)):
++            s, window_O, cur = cands[i]
++            past = np.unique(window_O[(window_O >= 0) & (window_O != cur)])
++            for f in [-1, *rng.choice(past, min(args.frames, len(past)), replace=False)]:
++                for m in range(args.rollouts):
++                    c = episode(runner, e, client, args, base["actions"][:s], [f],
++                                (e * args.branches + b) * args.rollouts + m)
++                    first = c["first"]
++                    held = np.flatnonzero(window_O == f)
++                    row = dict(branch=b, step=s, frame=f, seed=m, score=c["score"], error=c["error"], steps=c["steps"],
++                               replay_err=np.abs(first["state"] - base_state[s]).max(),
++                               age=cur - f if f >= 0 else 0, video=0 <= f < base["n_video"],
++                               slot=held[-1] if len(held) else -1, window=window_O, action=first["action"],
++                               logits=np.zeros((0, 0), np.float16))
++                    for k, v in row.items():
++                        rows[k].append(v)
++                    print(f"{args.task} e{e} b{b} step {s} frame {f} seed {m}: score {c['score']:.0f} "
++                          f"steps {c['steps']} replay_err {row['replay_err']:.2e}", flush=True)
++        np.savez(path, **{k: np.stack(v) for k, v in rows.items()}, base_score=base["score"],
++                 action_std=base["actions"].std(0) + 1e-6)
++
++
++if __name__ == "__main__":
++    import tyro
++    main(tyro.cli(Args))
 diff --git a/examples/robomme/env_runner.py b/examples/robomme/env_runner.py
 index 9edff59..b8bd237 100644
 --- a/examples/robomme/env_runner.py
@@ -186,7 +313,7 @@ index 781c24a..9bd4bbc 100644
          encoded = einops.rearrange(encoded, "B T K G H -> B T (K G) H")
  
 diff --git a/src/mme_vla_suite/policies/policy.py b/src/mme_vla_suite/policies/policy.py
-index 9d7c430..493496f 100644
+index 9d7c430..8690b40 100644
 --- a/src/mme_vla_suite/policies/policy.py
 +++ b/src/mme_vla_suite/policies/policy.py
 @@ -1,4 +1,5 @@
@@ -212,10 +339,23 @@ index 9d7c430..493496f 100644
  class MME_VLA_Policy:
      def __init__(
          self,
-@@ -81,30 +88,114 @@ class MME_VLA_Policy:
+@@ -79,32 +86,134 @@ class MME_VLA_Policy:
+             assert len(self.mem_buffer._history_feats) > 0, \
+                 "history feats is empty, add buffer first"
                                          
++        # robomme-causal-frame-attr: drop_frames (absolute frame indices) masked out of memory, seed fixes the noise
++        causal = "drop_frames" in obs
++        drop, seed = obs.pop("drop_frames", None), obs.pop("seed", None)
          inputs = jax.tree.map(lambda x: x, obs)
          inputs = self._prepare_history(inputs)
++        if causal:
++            F = self.config.budget // self.config.token_per_image
++            frames_F = np.asarray(self.mem_buffer.get_frame_sampling_indices(
++                self.step_idx, self.config.budget, self.config.token_per_image))
++            frames_F = np.pad(frames_F, (0, F - len(frames_F)), constant_values=-1)
++            mask_FT = np.asarray(inputs["static_mask"]).copy().reshape(F, -1)
++            mask_FT[np.isin(frames_F, drop) & (frames_F >= 0)] = False
++            inputs["static_mask"] = mask_FT.reshape(-1)
 +        raw_inputs = inputs
          inputs = self._input_transform(inputs)
          observation = HistAugObservation.from_dict(
@@ -223,6 +363,8 @@ index 9d7c430..493496f 100644
          )
          self._rng, sample_rng = jax.random.split(self._rng)
 -    
++        if causal:
++            sample_rng = jax.random.key(seed)
 +
          start_time = time.monotonic()
 +        history_gemma.MEM_ATTN.clear(), history_gemma.MEM_TOK.clear()
@@ -252,6 +394,11 @@ index 9d7c430..493496f 100644
          model_time = time.monotonic() - start_time
 -        outputs = jax.tree.map(lambda x: np.asarray(x[0, ...]), outputs)      
 +        outputs = jax.tree.map(lambda x: np.asarray(x[0, ...]), outputs)
++        if causal:
++            jax.effects_barrier()
++            history_gemma.MEM_ATTN.clear(), history_gemma.MEM_TOK.clear()
++            outputs = self._output_transform(outputs)
++            return outputs | {"mem_frames": frames_F, "step_idx": np.int64(self.step_idx)}
 +        attr = self._attribution(raw_inputs, sample_rng, outputs["actions"]) if history_gemma.MEM_ATTN else {}
          outputs = self._output_transform(outputs)
          outputs["infer_time_ms"] = model_time * 1000
