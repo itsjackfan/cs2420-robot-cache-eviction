@@ -2,6 +2,7 @@
 Unit = (task, episode, branch, removed frame), averaged over its paired seeds. delta success = full - removed (> 0: the
 frame helped); delta action = mean |a_removed - a_full| / action std over the chunk at the branch (same seed);
 RT-1-X adds argmax flip rate and KL(full || removed) over the 7 used action tokens.
+Arms (MME-VLA select=attn_norm / multi): units grouped by arm name; per-arm summary, delta vs removed-frame attn.
 Usage: python analyze_causal.py <out.md> <model>=<glob of run dirs> ..."""
 from collections import defaultdict
 from pathlib import Path
@@ -40,11 +41,13 @@ def units(pattern):
                 pf, pr = pf / pf.sum(-1, keepdims=True), pr / pr.sum(-1, keepdims=True)
                 row |= dict(flip=(lf.argmax(-1) != lr.argmax(-1)).mean(),
                             kl=(pf * (np.log(pf + 1e-12) - np.log(pr + 1e-12))).sum(-1).mean())
-            group[(f["branch"][i], f["frame"][i])].append((row, i))
+            group[(f["branch"][i], f["arm"][i] if "arm" in f else "", f["frame"][i])].append((row, i))
         for rows in group.values():
             i = rows[0][1]
             u = {k: np.mean([r[k] for r, _ in rows]) for k in rows[0][0]}
-            out[task].append(u | dict(age=f["age"][i], video=f["video"][i], slot=f["slot"][i], n=len(rows)))
+            out[task].append(u | dict(age=f["age"][i], video=f["video"][i], slot=f["slot"][i], n=len(rows),
+                                      arm=str(f["arm"][i]) if "arm" in f else "frame",
+                                      attn=f["attn"][i] if "attn" in f else np.nan))
     return out, base, np.array(errors), np.array(replay)
 
 
@@ -78,7 +81,13 @@ def report(name, pattern):
               f"delta success vs delta action {spearmanr(col('dsucc'), col('dact'))[0]:.2f}",
               f"- video frames: delta action {col('dact')[col('video') > 0].mean():.4f} vs execution "
               f"{col('dact')[col('video') == 0].mean():.4f} (video share {col('video').mean():.3f})", "",
-              "Per task (full-arm success, delta success, delta action, units):", ""]
+              f"- Spearman vs removed-frame distance-normalised attention: delta action "
+              f"{spearmanr(col('dact'), col('attn'))[0]:.2f}, delta success {spearmanr(col('dsucc'), col('attn'))[0]:.2f}",
+              "", "Per arm (delta success, delta action, mean removed attn, units):", ""]
+    for arm in sorted({u["arm"] for u in us}):
+        v = [u for u in us if u["arm"] == arm]
+        lines.append(f"- {arm}: {stat(col('dsucc', v))}; {stat(col('dact', v))}; {col('attn', v).mean():.2f}; {len(v)}")
+    lines += ["", "Per task (full-arm success, delta success, delta action, units):", ""]
     for task, v in per_task.items():
         lines.append(f"- {task}: {np.mean(base[task]):.2f}, {col('dsucc', v).mean():+.3f}, {col('dact', v).mean():.4f}, {len(v)}")
     return lines + [""]
