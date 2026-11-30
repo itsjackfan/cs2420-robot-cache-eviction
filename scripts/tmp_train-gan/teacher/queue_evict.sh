@@ -33,6 +33,7 @@ for c in "${CONFIGS[@]}"; do
       [ -n "$(squeue -u $USER -h -t PD -n $RUN-$s -o %i)" ] || continue
       P=${DUP%%:*} A=${DUP##*:}
     else
+      [ -z "$(squeue -u $USER -h -n $RUN-$s -o %i)" ] || continue  # already queued or running
       P=kempner_rtx A=kempner_ydu_lab
     fi
     id=$(RUN=$RUN MEM_SEL=$sel MEM_EVICT=$ev MEM_KEEP=$keep ATTR_DIR= sbatch --parsable -J $RUN-$s -p $P \
