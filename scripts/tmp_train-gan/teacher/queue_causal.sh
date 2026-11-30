@@ -1,12 +1,14 @@
 #!/bin/bash
 # Human-run only, from ~/cs2420-robot-cache-eviction/train-gan on a FASRC login node:
-#   RUN=<run name> bash scripts/tmp_train-gan/teacher/queue_causal.sh [tasks, comma-separated, default all 16]
+#   RUN=<run name> CAUSAL_ARGS="<causal.py flags>" bash scripts/tmp_train-gan/teacher/queue_causal.sh [tasks, default all 16]
+#   e.g. RUN=robomme-causal-frame-attr-mme-vla-attnnorm CAUSAL_ARGS="--select=attn_norm"
+#        RUN=robomme-causal-frame-attr-mme-vla-multi CAUSAL_ARGS="--select=multi --ks 4 8"
 # MME-VLA robomme-causal-frame-attr (causal.sbatch): one job per task, submitted to every queue below under one job
 # name; the first copy to start cancels its pending siblings. Outputs: $RCE_OUT_ROOT/train-gan/$RUN/causal/.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 set -a; source .env; set +a
-export RUN=${RUN:-robomme-causal-frame-attr-mme-vla}
+export RUN=${RUN:-robomme-causal-frame-attr-mme-vla} CAUSAL_ARGS=${CAUSAL_ARGS:-}
 grep -q "\`$RUN\`" EXPERIMENT_LOG.md || { echo "log \`$RUN\` in EXPERIMENT_LOG.md first (and commit)"; exit 1; }
 OUT=$RCE_OUT_ROOT/train-gan/$RUN
 mkdir -p $OUT

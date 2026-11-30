@@ -1,16 +1,21 @@
 diff --git a/examples/robomme/causal.py b/examples/robomme/causal.py
 new file mode 100644
-index 0000000..6cc14d0
+index 0000000..9aba99e
 --- /dev/null
 +++ b/examples/robomme/causal.py
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,147 @@
 +"""robomme-causal-frame-attr for MME-VLA (32-frame memory): src/causal.py with the sampled memory in place of the window.
 +Per episode: one base rollout; at `branches` random policy calls, a random subset of `frames` past memory frames;
 +continuations from the same simulator state (replay of the base rollout's joint actions) with no frame removed
 +(frame -1) and with each frame masked out of memory (at every call if `persist`, else at the branch call only),
-+`rollouts` paired seeds each. <out>/causal/<task>_e<episode>.npz in src/causal.py's row format: window = memory frame
-+indices (-1 padded), logits empty, action_std = std of the base rollout's joint actions.
-+Dims: O memory slots (32), P executed chunk (16), A joint action (8)."""
++`rollouts` paired seeds each. Arms per branch (select): random = `frames` random single frames; attn_norm = the `frames`
++past frames with the highest distance-normalised attention (base call's memory attention share / the mean share at that
++slot, SLOT_ATTN), one at a time; multi = for k in ks, the top-k distance-normalised frames and a sliding window of k
++consecutive memory slots at a random start, each removed together.
++<out>/causal/<task>_e<episode>.npz in src/causal.py's row format plus arm (name), frames [K] (removed, -1 padded) and
++attn (mean distance-normalised attention of the removed frames): window = memory frame indices (-1 padded), logits
++empty, action_std = std of the base rollout's joint actions; frame = first removed frame.
++Dims: O memory slots (32), P executed chunk (16), A joint action (8), K max removed frames (8)."""
 +import dataclasses
 +from collections import defaultdict
 +from pathlib import Path
@@ -22,6 +27,11 @@ index 0000000..6cc14d0
 +from utils import TASK_NAME_LIST, EpisodeState, pack_buffer
 +
 +EXEC = 16
++K = 8
++# robomme-large-attr mean attention per memory slot (x uniform, full-memory calls; results/train-gan/frame-importance)
++SLOT_ATTN = np.array([2.146, 1.846, 1.548, 1.341, 1.239, 1.081, 0.981, 0.938, 1.002, 0.808, 0.688, 0.65, 0.651, 0.588,
++                      0.542, 0.5, 0.526, 0.478, 0.445, 0.433, 0.485, 0.573, 0.517, 0.527, 0.573, 0.836, 1.104, 1.211,
++                      1.582, 2.177, 2.288, 1.695])
 +
 +
 +@dataclasses.dataclass
@@ -34,6 +44,8 @@ index 0000000..6cc14d0
 +    frames: int = 4
 +    rollouts: int = 8
 +    persist: bool = True
++    select: str = "random"
++    ks: tuple[int, ...] = (4, 8)
 +    dataset: str = "train"
 +    max_steps: int = 1300
 +    seed: int = 0
@@ -66,7 +78,7 @@ index 0000000..6cc14d0
 +                if out["first"] is None:
 +                    out["first"] = dict(step=steps, window=window_O, state=state, action=chunk_PA,
 +                                        current=int(resp["step_idx"]))
-+                out["decisions"].append((steps, window_O, state, int(resp["step_idx"])))
++                out["decisions"].append((steps, window_O, state, int(resp["step_idx"]), resp["mem_attn"]))
 +                ep.action_plan.extend(chunk_PA)
 +                ep.clear_buffers()
 +                calls += 1
@@ -96,27 +108,41 @@ index 0000000..6cc14d0
 +        if path.exists():
 +            continue
 +        base = episode(runner, e, client, args)
-+        base_state = {s: state for s, _, state, _ in base["decisions"]}
-+        cands = [(s, w, cur) for s, w, _, cur in base["decisions"] if ((w >= 0) & (w != cur)).any()]
++        base_state = {s: state for s, _, state, _, _ in base["decisions"]}
++        cands = [(s, w, cur, a) for s, w, _, cur, a in base["decisions"]
++                 if ((w >= 0) & (w != cur)).sum() >= (max(args.ks) if args.select == "multi" else 1)]
 +        rng = np.random.default_rng([args.seed, TASK_NAME_LIST.index(args.task), e])
 +        rows = defaultdict(list)
 +        for b, i in enumerate(rng.choice(len(cands), min(args.branches, len(cands)), replace=False)):
-+            s, window_O, cur = cands[i]
-+            past = np.unique(window_O[(window_O >= 0) & (window_O != cur)])
-+            for f in [-1, *rng.choice(past, min(args.frames, len(past)), replace=False)]:
++            s, window_O, cur, attn_O = cands[i]
++            past_O = (window_O >= 0) & (window_O != cur)
++            norm_O = attn_O / attn_O[window_O >= 0].sum() * (window_O >= 0).sum() / SLOT_ATTN
++            slots = np.flatnonzero(past_O)
++            top = slots[np.argsort(-norm_O[slots])]
++            if args.select == "random":
++                arms = [("rand", [o]) for o in rng.choice(slots, min(args.frames, len(slots)), replace=False)]
++            elif args.select == "attn_norm":
++                arms = [("attn", [o]) for o in top[:args.frames]]
++            else:
++                arms = [arm for k in args.ks for arm in
++                        ((f"attn{k}", top[:k]), (f"window{k}", slots[(start := rng.integers(len(slots) - k + 1)):start + k]))]
++            for name, slots_k in [("none", []), *arms]:
++                drop = window_O[list(slots_k)]
 +                for m in range(args.rollouts):
-+                    c = episode(runner, e, client, args, base["actions"][:s], [f],
++                    c = episode(runner, e, client, args, base["actions"][:s], drop,
 +                                (e * args.branches + b) * args.rollouts + m)
 +                    first = c["first"]
-+                    held = np.flatnonzero(window_O == f)
++                    f = drop[0] if len(drop) else -1
 +                    row = dict(branch=b, step=s, frame=f, seed=m, score=c["score"], error=c["error"], steps=c["steps"],
 +                               replay_err=np.abs(first["state"] - base_state[s]).max(),
 +                               age=cur - f if f >= 0 else 0, video=0 <= f < base["n_video"],
-+                               slot=held[-1] if len(held) else -1, window=window_O, action=first["action"],
-+                               logits=np.zeros((0, 0), np.float16))
++                               slot=slots_k[0] if len(drop) else -1, window=window_O, action=first["action"],
++                               logits=np.zeros((0, 0), np.float16), arm=name,
++                               frames=np.pad(drop, (0, K - len(drop)), constant_values=-1),
++                               attn=norm_O[list(slots_k)].mean() if len(drop) else 0.0)
 +                    for k, v in row.items():
 +                        rows[k].append(v)
-+                    print(f"{args.task} e{e} b{b} step {s} frame {f} seed {m}: score {c['score']:.0f} "
++                    print(f"{args.task} e{e} b{b} step {s} {name} frames {drop} seed {m}: score {c['score']:.0f} "
 +                          f"steps {c['steps']} replay_err {row['replay_err']:.2e}", flush=True)
 +        np.savez(path, **{k: np.stack(v) for k, v in rows.items()}, base_score=base["score"],
 +                 action_std=base["actions"].std(0) + 1e-6)
@@ -313,7 +339,7 @@ index 781c24a..9bd4bbc 100644
          encoded = einops.rearrange(encoded, "B T K G H -> B T (K G) H")
  
 diff --git a/src/mme_vla_suite/policies/policy.py b/src/mme_vla_suite/policies/policy.py
-index 9d7c430..8690b40 100644
+index 9d7c430..159f15b 100644
 --- a/src/mme_vla_suite/policies/policy.py
 +++ b/src/mme_vla_suite/policies/policy.py
 @@ -1,4 +1,5 @@
@@ -339,7 +365,7 @@ index 9d7c430..8690b40 100644
  class MME_VLA_Policy:
      def __init__(
          self,
-@@ -79,32 +86,134 @@ class MME_VLA_Policy:
+@@ -79,32 +86,135 @@ class MME_VLA_Policy:
              assert len(self.mem_buffer._history_feats) > 0, \
                  "history feats is empty, add buffer first"
                                          
@@ -396,9 +422,10 @@ index 9d7c430..8690b40 100644
 +        outputs = jax.tree.map(lambda x: np.asarray(x[0, ...]), outputs)
 +        if causal:
 +            jax.effects_barrier()
++            attn_F = np.stack([p[0] for _, p in history_gemma.MEM_ATTN]).mean(0).reshape(F, -1).sum(-1)
 +            history_gemma.MEM_ATTN.clear(), history_gemma.MEM_TOK.clear()
 +            outputs = self._output_transform(outputs)
-+            return outputs | {"mem_frames": frames_F, "step_idx": np.int64(self.step_idx)}
++            return outputs | {"mem_frames": frames_F, "mem_attn": attn_F, "step_idx": np.int64(self.step_idx)}
 +        attr = self._attribution(raw_inputs, sample_rng, outputs["actions"]) if history_gemma.MEM_ATTN else {}
          outputs = self._output_transform(outputs)
          outputs["infer_time_ms"] = model_time * 1000

@@ -31,4 +31,4 @@ until grep -q "Creating server" $OUT/server-$SLURM_JOB_ID.log; do
   kill -0 $SERVER || { tail -30 $OUT/server-$SLURM_JOB_ID.log; exit 1; }; sleep 10
 done
 cd examples/robomme
-$HOME/venvs/mme-vla-client/bin/python causal.py --port=$PORT --task=$1 --out=$OUT
+$HOME/venvs/mme-vla-client/bin/python causal.py --port=$PORT --task=$1 --out=$OUT ${CAUSAL_ARGS:-}
