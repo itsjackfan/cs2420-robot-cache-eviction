@@ -1,0 +1,18 @@
+# Preserve project workflow restrictions without enabling hooks or broadening access.
+default_permissions = "research-workflow"
+
+[permissions.research-workflow]
+description = "Research editing; credentials hidden and experiment logs human-owned."
+extends = ":workspace"
+
+[permissions.research-workflow.filesystem]
+glob_scan_max_depth = 8
+
+[permissions.research-workflow.filesystem.":workspace_roots"]
+".env" = "deny"
+"**/.env" = "deny"
+"EXPERIMENT_LOG.md" = "read"
+".codex/worktrees/attn-probe/EXPERIMENT_LOG.md" = "read"
+".codex/worktrees/lc-baseline/EXPERIMENT_LOG.md" = "read"
+".codex/worktrees/research-infra/EXPERIMENT_LOG.md" = "read"
+".codex/worktrees/train-gan/EXPERIMENT_LOG.md" = "read"
