@@ -41,7 +41,7 @@ def units(pattern):
                 pf, pr = pf / pf.sum(-1, keepdims=True), pr / pr.sum(-1, keepdims=True)
                 row |= dict(flip=(lf.argmax(-1) != lr.argmax(-1)).mean(),
                             kl=(pf * (np.log(pf + 1e-12) - np.log(pr + 1e-12))).sum(-1).mean())
-            group[(f["branch"][i], f["arm"][i] if "arm" in f else f["frame"][i])].append((row, i))
+            group[(f["branch"][i], f["arm"][i] if "arm" in f else "", f["frame"][i])].append((row, i))
         for rows in group.values():
             i = rows[0][1]
             u = {k: np.mean([r[k] for r, _ in rows]) for k in rows[0][0]}
