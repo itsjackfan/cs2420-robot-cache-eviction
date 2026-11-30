@@ -117,6 +117,21 @@ We should run this ablation across all RoboMME tasks for all 3 models; we should
 NOTE: this will be contingent on if image similarity signals anything;
 - 2026-11-22 22:23 `spr`: in accordance with the SPR paper, train an image encoder to contrastively learn and encode the potential next states, only with an adjusted loss that shapes to frame importance / permanence
 
+- 2026-11-30 1:00 `mme-last32-cf10`: last experiment. Test the counterfactual usefulness of frames. BinFill, PickHighlight, VideoUnmask, and ButtonUnmask, every 10 frames we test that frame by masking it in a counterfactual rollout. Uses MME-VLA with rolling last 32 frames (not what it was trained on)
+Preliminary result: lowkey looks like everything fails. Maybe since MME-VLA wasn't trained with this caching 
+STOPPED this experiment after 1hr, everything failed. Found a bug in usage of actions using only the first generated part instead of all 16.
+
+- 2026-11-30 1:47 `mme-framesamp-cf10-smoke`: smoke test for below
+- 2026-11-30 1:59 `mme-framesamp-cf10`: same as `mme-last32-cf10` but with MME-VLA using what it was trained on, FrameSamp strategy. 
+
+- 2026-11-30 2:00 `mme-framesamp-cf10-block5`: same as `mme-framesamp-cf10`, but with 5 frame blocks (using absolute indices) masked. Since maybe masking 1 frame isnt enough since other frames contain the same info, maybe. 
+
+-2026-11-30 3:16 `mme-last32-cf10-bugfix`: fixed bug
+-2026-11-30 3:16 `mme-last32-cf10-block5-bugfix`: fixed bug, for comparison
+-2026-11-30 3:16 `mme-framesamp-cf10-bugfix`: fixed bug
+-2026-11-30 3:16 `mme-framesamp-cf10-block5-bugfix`: fixed bug
+
+
 # NOTES FROM HT
 **09 Nov**:
 - use small Stable Diffusion model to generate counterfactuals as a generator, then have the score advantage estimator as the discriminator

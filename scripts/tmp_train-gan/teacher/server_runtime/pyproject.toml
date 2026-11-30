@@ -1,0 +1,20 @@
+[project]
+name = "mme-window-server"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = ["openpi", "openpi-client", "jax[cuda12-local]==0.5.3", "torch==2.7.1+cpu",
+                "equinox==0.11.12", "chex==0.1.89", "pytest"]
+
+[tool.uv]
+override-dependencies = ["jax[cuda12-local]==0.5.3", "torch==2.7.1+cpu",
+                         "ml-dtypes==0.4.1", "tensorstore==0.1.74"]
+
+[tool.uv.sources]
+openpi = { path = "../../../../../teacher" }
+openpi-client = { path = "../../../../../teacher/packages/openpi-client", editable = true }
+torch = { index = "torch-cpu" }
+
+[[tool.uv.index]]
+name = "torch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
