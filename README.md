@@ -1,50 +1,49 @@
 # cs2420-robot-cache-eviction
 
-Observation caching / cache eviction for robot policies on LIBERO, run on FASRC (SLURM), tracked in WandB.
-**Read [AGENTS.md](AGENTS.md) first** (protocol, workflow, metrics, code idioms).
+Study long-context robotic memory and frame attribution on RoboMME. Compare attention-based eviction and retention, cosine-similarity selection, Banzhaf attribution, and simple sampling controls using task success and compute metrics.
 
-## Setup
+## Research focus
 
-Code is edited and committed locally only. `cluster/hooks/post-commit` rsyncs each worktree (incl. `.env`) to
-`fasrc:~/cs2420-robot-cache-eviction/<exp>/` on every commit; no git on the cluster. Needs `Host fasrc` with
-ControlMaster in `~/.ssh/config` and an open `ssh fasrc` (for 2FA).
+Measure whether selected observations causally affect policy behavior and task success through paired counterfactual rollouts. Report success, action changes, memory use, inference latency, and control frequency. RoboMME-specific policy and runner code currently lives on `train-gan`; `main` still contains the earlier LIBERO baseline implementation.
+
+## Infrastructure
+
+The project uses the shared [`research-infra`](research-infra) submodule for run directories, checkpoints, logging, sync, and launch orchestration. FASRC-specific paths and SLURM behavior live in `compute/launch.py`, `compute/run.sbatch`, and `compute/setup.sh`.
+
+Initialize the submodule and install the local development dependencies:
 
 ```bash
-uv sync && uv run pytest -q          # local: Python 3.12 .venv, mocked CPU-only tests
-git config core.hooksPath cluster/hooks   # local, once per clone (shared by worktrees)
-cp .env.example .env                 # fill in keys + cluster paths (git-ignored, synced)
-curl -LsSf https://astral.sh/uv/install.sh | sh   # on FASRC, once
-bash cluster/setup.sh                # on FASRC, once per synced <exp> dir: LIBERO clone + sim deps
+git submodule update --init --recursive
+uv sync --group dev
+uv run pytest -q
 ```
 
-Pull results when needed (skip checkpoints):
-`rsync -az --exclude '*.pt' fasrc:<RCE_OUT_ROOT>/<exp>/<ablation>/ outputs/<exp>/<ablation>/`
+Configure the shared and project environment files on FASRC at `<root>/<user>/.env` and `<root>/<user>/<project>/.env`. Do not commit them. From the local checkout, explicitly sync a clean experiment worktree before launching:
 
-## Run (humans only)
+```bash
+uv run python -m research_infra.sync
+```
 
-1. Work in a worktree: `git worktree add ../<exp> -b <exp>`.
-2. Add a line containing `` `<ablation>` `` to [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md) saying what it tests. The launcher refuses unlogged names.
-3. Commit (syncs), then launch on a login node:
-   ```bash
-   cd ~/cs2420-robot-cache-eviction/<exp> && set -a; source .env; set +a
-   uv run python cluster/launch.py <ablation> "<hydra overrides>"
-   ```
-   Comma values sweep (`train.lr=1e-3,1e-4`), one sbatch job each.
+On FASRC, run `bash compute/setup.sh` once from the synced code worktree to install simulator dependencies and prepare shared assets. The current setup script still provisions the LIBERO baseline; RoboMME execution needs its benchmark and policy integration from `train-gan`. Do not edit synced code while jobs are queued.
 
-Examples:
-- Smoke (`SBATCH_TIMELIMIT` overrides `cluster/run.sbatch`; partition/account are picked by the launcher):
-  `SBATCH_TIMELIMIT=00:30:00 uv run python cluster/launch.py e2e-smoke "train.epochs=1 train.max_steps=1 eval.n_train=1 eval.n_test=1"`
-- No-op baseline: `uv run python cluster/launch.py noop-baseline "eval.n_test=50"`
+## Experiments
 
-## Where things go
+Create the experiment worktree at `.pi/worktrees/<exp>` and branch `<exp>`. The launcher finds worktrees by branch name.
 
-| What | Where |
-| --- | --- |
-| Run outputs (`config.yaml`, `freeze.txt`, `slurm-*.out`, `metrics.jsonl`, `latest.pt`, `videos/`, `wandb/`) | `$RCE_OUT_ROOT/<exp>/<ablation>/` |
-| LIBERO datasets (HF `yifengzhu-hf/LIBERO-datasets`, downloaded once) | `$RCE_DATA_DIR/LIBERO/` |
-| Metrics + videos | WandB `jackfandev-harvard-university/cs2420-robot-cache-eviction`, name `<exp>/<ablation>`, group `<exp>` |
-| Reported tables/plots | `results/` in Git |
+The shared launcher expects the format shown in `research-infra/EXPERIMENT_LOG.example.md`: an experiment heading with non-empty `QUESTION` and `HYPOTHESIS` fields, plus tagged ablation lines. The existing experiment log is preserved as-is in this migration; its legacy format does not pass the new launcher gate and needs human migration before launching.
 
-Delete smoke or failed runs as soon as you've processed them (run dir + WandB run).
+After logging the ablation and syncing its committed worktree, launch from the local repository:
 
-New model or objective: add a class in `src/` plus `configs/policy/<x>.yaml` with `_target_`, then select it with `policy=<x>`.
+```bash
+uv run python -m research_infra.launch <ablation> "<hydra overrides>"
+```
+
+Use `--dry-run` to inspect the generated configuration and submit command. Comma-separated override values create one job per combination. The launcher validates the log entry, clean worktree, synced commit, and run-config identity before submission. Matching completed runs are skipped; matching incomplete runs resume; conflicting configs require explicit `--force-override`.
+
+## Paths and outputs
+
+Code syncs to `<root>/<user>/<project>/code/<exp>/`. Experiment outputs use `<root>/<user>/<project>/<exp>/outputs/<ablation>/`; the FASRC adapter links experiment output directories to netscratch. Keep RoboMME datasets and model checkpoints in the project’s shared data storage, outside the code worktree.
+
+Each run stores its resolved `config.yaml`, `freeze.txt`, SLURM output, `metrics.jsonl`, `latest.pt`, videos, and WandB metadata. Successful runs receive a `DONE` marker. WandB project: `cs2420-robot-cache-eviction`; run name `<exp>/<ablation>`, group `<exp>`.
+
+Metrics use the shared `train/` and `test/` namespaced schema. Evaluation control frequency is logged as `test/perf/control_hz` or `train/perf/control_hz`.

@@ -5,7 +5,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader
 
-from src import checkpoint
+from research_infra import checkpoint
 
 
 def make_optimizer(cfg, policy):
@@ -20,6 +20,11 @@ def update(cfg, policy, optimizer, batch):
     out["grad_norm"] = torch.nn.utils.clip_grad_norm_(policy.parameters(), cfg.train.grad_clip)
     optimizer.step()
     return out
+
+
+def metrics(split, out):
+    """compute_loss outputs -> <split>/loss, <split>/policy/<k>."""
+    return {f"{split}/loss" if k == "loss" else f"{split}/policy/{k}": v.item() for k, v in out.items()}
 
 
 def to_device(batch, device):
@@ -44,16 +49,18 @@ def train(cfg, policy, train_set, test_set, logger, evaluate):
         policy.train()
         for batch in loader:
             out = update(cfg, policy, optimizer, to_device(batch, cfg.device))
+            grad_norm = out.pop("grad_norm")
             step += 1
-            logger.log({**{f"train/{k}": v.item() for k, v in out.items()}, "train/lr": optimizer.param_groups[0]["lr"],
-                        "train/epoch": epoch, "train/step": step}, step)
+            logger.log({**metrics("train", out), "train/optim/grad_norm": grad_norm.item(),
+                        "train/optim/lr": optimizer.param_groups[0]["lr"], "train/progress/epoch": epoch,
+                        "train/progress/step": step}, step)
             if step == cfg.train.max_steps:
                 break
                 
         policy.eval()
         with torch.no_grad():
             outs = [policy.compute_loss(to_device(b, cfg.device)) for b in test_loader]
-        logger.log({f"test/{k}": torch.stack([o[k] for o in outs]).mean().item() for k in outs[0]}, step)
+        logger.log(metrics("test", {k: torch.stack([o[k] for o in outs]).mean() for k in outs[0]}), step)
         if (epoch + 1) % cfg.train.eval_every == 0:
             logger.log(evaluate(policy), step)
         checkpoint.save(path, policy=policy.state_dict(), optimizer=optimizer.state_dict(), epoch=epoch + 1, step=step)

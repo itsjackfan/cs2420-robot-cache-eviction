@@ -32,17 +32,17 @@ def run(cfg, libero_root, logger, epochs):
 
 
 def test_logs_protocol_and_checkpoints(cfg, libero_root, wandb_mock):
-    from src.logger import Logger
+    from research_infra.monitoring import Logger
     Path(cfg.run_dir).mkdir(parents=True)
     step = run(cfg, libero_root, Logger(cfg), epochs=1)
     keys = set().union(*(m for m, _ in logged(wandb_mock)))
-    assert {"train/loss", "train/lr", "train/grad_norm", "train/epoch", "train/step", "test/loss",
-            "test/mean_score"} <= keys
+    assert {"train/loss", "train/optim/lr", "train/optim/grad_norm", "train/progress/epoch", "train/progress/step",
+            "test/loss", "test/mean_score"} <= keys
     assert step > 0 and (Path(cfg.run_dir) / "latest.pt").exists()
 
 
 def test_resumes_from_latest(cfg, libero_root, wandb_mock):
-    from src.logger import Logger
+    from research_infra.monitoring import Logger
     Path(cfg.run_dir).mkdir(parents=True)
     first = run(cfg, libero_root, Logger(cfg), epochs=1)
     wandb_mock.log.reset_mock()

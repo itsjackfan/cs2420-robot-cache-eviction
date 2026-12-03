@@ -33,7 +33,7 @@ def test_evaluate_metrics(cfg, libero_root, fake_tasks):
         assert m[f"{split}/libero_spatial/mean_score"] == 0.5
         assert m[f"{split}/mean_score"] == 0.5
         assert m[f"{split}/mean_reward"] > 0
-        assert m[f"{split}/control_hz"] > 0
+        assert m[f"{split}/perf/control_hz"] > 0
         video_FHWC = m[f"{split}/libero_spatial/video"]
         assert video_FHWC.dtype == np.uint8 and video_FHWC.ndim == 4 and video_FHWC.shape[-1] == 3
     state_BOS, image_BOVHWC = seen[0]["state"], seen[0]["image"]

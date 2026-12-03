@@ -12,12 +12,13 @@ NOT GIVEN AS INPUT TO POLICY:
 - X sim state: environment description at each point in time
 - F video frames: total number of frames (generally N, but can be more if the environment is running at a higher framerate than the policy)"""
 import json
+from pathlib import Path
 
 import h5py
 import numpy as np
 import pytest
 
-from src.config import compose
+from research_infra.hydra_compose import compose
 
 H = W = 8
 N = 10
@@ -53,12 +54,13 @@ def libero_root(tmp_path):
 
 @pytest.fixture
 def cfg(tmp_path, libero_root):
-    cfg = compose(["device=cpu", "wandb.mode=disabled", "data.obs_horizon=2", "data.action_horizon=4",
+    cfg = compose(Path(__file__).parents[1] / "configs", overrides=["device=cpu", "wandb.mode=disabled", "data.obs_horizon=2", "data.action_horizon=4",
                    "data.val_ratio=0.25", "eval.n_train=1", "eval.n_test=2", "eval.n_action_steps=2",
                    "eval.settle_steps=1", "eval.max_steps.libero_spatial=6", "train.batch_size=4",
                    "train.num_workers=0", "train.eval_every=1"])
-    cfg.name, cfg.run_dir, cfg.data.root = "test", str(tmp_path / "run"), str(libero_root)
-    cfg.git.branch, cfg.git.commit, cfg.git.dirty = "test-exp", "abc123", False
+    cfg.exp, cfg.name, cfg.run_dir, cfg.data.root = "test-exp", "test", str(tmp_path / "run"), str(libero_root)
+    cfg.git.branch, cfg.git.commit = "test-exp", "abc123"
+    cfg.data.download_dir, cfg.data.libero_root = str(tmp_path / "data/LIBERO"), str(tmp_path / "LIBERO")
     return cfg
 
 
@@ -96,7 +98,7 @@ def fake_tasks(monkeypatch):
     envs = {"task_a": FakeEnv(success_step=4), "task_b": FakeEnv()}
     tasks = [dict(name=n, instruction=INSTRUCTIONS[n], init_states=[np.full(5, -1.0)] * 50,  # 50 x [X]
                   make_env=lambda n=n: envs[n]) for n in envs]
-    monkeypatch.setattr("src.rollout.libero_tasks", lambda suite: tasks)
+    monkeypatch.setattr("src.rollout.libero_tasks", lambda suite, libero_root: tasks)
     return envs
 
 
@@ -104,10 +106,10 @@ def fake_tasks(monkeypatch):
 def wandb_mock(monkeypatch):
     from unittest.mock import MagicMock
     mock = MagicMock()
-    monkeypatch.setattr("src.logger.wandb", mock)
+    monkeypatch.setattr("research_infra.monitoring.wandb", mock)
     return mock
 
 
 def logged(wandb_mock):
-    """All wandb.log calls as [(metrics, step)]."""
-    return [(c.args[0], c.kwargs["step"]) for c in wandb_mock.log.call_args_list]
+    """All wandb.log calls as [(metrics, step)]; step is a logged axis in the payload."""
+    return [({k: v for k, v in c.args[0].items() if k != "step"}, c.args[0]["step"]) for c in wandb_mock.log.call_args_list]

@@ -1,0 +1,3 @@
+[submodule "research-infra"]
+	path = research-infra
+	url = https://github.com/itsjackfan/research-infra.git

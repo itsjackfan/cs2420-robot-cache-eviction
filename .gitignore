@@ -226,5 +226,5 @@ __marimo__/
 *.pt
 prompt/
 .gitinfo
-.codex/worktrees/
-.codex/config.local.toml
+.pi/worktrees/
+.pi/config.local.toml
