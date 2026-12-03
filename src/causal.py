@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from src.robomme import TASKS, frames, to_env
+from src.data.robomme import TASKS, frames, to_env
 
 
 def episode(builder, e, policy, cfg, replay_TA=(), drop=(), seed=0):

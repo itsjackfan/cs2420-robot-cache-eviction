@@ -1,4 +1,4 @@
-fn: src.robomme.evaluate
+fn: src.training.robomme.evaluate
 suites: {robomme: true}  # stage() gate
 tasks: [BinFill, PickXtimes, SwingXtimes, StopCube, VideoUnmask, VideoUnmaskSwap, ButtonUnmask, ButtonUnmaskSwap,
         PickHighlight, VideoRepick, VideoPlaceButton, VideoPlaceOrder, MoveCube, InsertPeg, PatternLock, RouteStick]

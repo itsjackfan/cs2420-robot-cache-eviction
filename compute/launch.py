@@ -23,8 +23,17 @@ class FASRC(Cluster):
 
     def compose(self, run):
         cfg = super().compose(run)
-        cfg.data.download_dir = str(self.project_dir() / "data/LIBERO")  # HDF5 cache shared by all experiments
-        cfg.data.libero_root = str(self.project_dir() / "LIBERO")  # clone made by compute/setup.sh
+        cfg.data.root = str(self.project_dir() / "data")
+        target = cfg.policy._target_
+        if target in ("src.policies.mme_vla.FrameSampPolicy", "src.policies.mme_vla.WindowPolicy"):
+            teacher = self.root / self.user / "cs2420-rce" / "teacher"
+            cfg.policy.server = {
+                "policy": "framesamp" if target.endswith("FrameSampPolicy") else "window",
+                "repo": str(teacher / "robomme_policy_learning"),
+                "checkpoint": str(teacher / "ckpts/perceptual-framesamp-modul/79999"),
+                "openpi_data_home": str(teacher / "openpi"),
+                "port": cfg.policy.port,
+            }
         return cfg
 
     def ssh(self, cmd: str, cwd=None, stdin=None, check=True) -> subprocess.CompletedProcess:

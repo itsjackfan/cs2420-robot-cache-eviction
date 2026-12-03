@@ -1,11 +1,11 @@
 [project]
 name = "rce"
 version = "0.1.0"
-description = "Observation caching / cache eviction for robot policies on LIBERO, run on FASRC (SLURM)"
+description = "Observation caching / cache eviction for robot policies on RoboMME, run on FASRC (SLURM)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "torch",
-    "numpy",
+    "numpy>=1.22.4,<2.0.0",
     "einops",
     "h5py",
     "hydra-core",
@@ -16,6 +16,12 @@ dependencies = [
     "safetensors>=0.8.0",
     "transformers>=5",
     "torchvision>=0.26",
+    "websockets>=11.0",
+    "msgpack>=1.0.5",
+    "dm-tree>=0.1.8",
+    "tree>=0.2.4",
+    "pillow>=9.0.0",
+    "research-infra",
 ]
 
 [dependency-groups]
@@ -32,6 +38,7 @@ package = false
 override-dependencies = ["torch", "torchvision>=0.26"]
 
 [tool.uv.sources]
+research-infra = { path = "research-infra" }
 robomme = { git = "https://github.com/RoboMME/robomme_benchmark.git", rev = "e9a0830011c0360b6c4afc9b51ac4857a9da5ad7" }
 mani-skill = { git = "https://github.com/YinpeiDai/ManiSkill.git", rev = "07be6fbc66350ddca200abfb0a11b692f078f7fd" }
 

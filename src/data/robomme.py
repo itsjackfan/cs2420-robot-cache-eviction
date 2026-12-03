@@ -1,16 +1,27 @@
-"""RoboMME (ManiSkill, 16 memory tasks): raw HF H5 -> converted H5, windowed samples, ee_pose rollouts.
+"""RoboMME (ManiSkill, 16 memory tasks): raw HF H5 -> converted H5, windowed samples.
 Converted file <task>.h5, one group per episode: front, wrist [N] JPEG bytes (256 px), state [N, S] f32
 (eef xyz + rpy, gripper widths 2), action [N, A] f32 (absolute eef xyz + rpy, gripper +1 close / -1 open = LIBERO
 convention; RoboMME's is the opposite), video [N] (conditioning-video frame), boundary [N] (subgoal keyframe);
 attrs lang (task_goal[0], per episode), seed.
-Dims: O obs horizon, P action horizon, V views (front, wrist), H height, W width, C rgb, S state (8), A action (7),
-N episode length (incl. conditioning video), F video frames."""
-from collections import defaultdict, deque
-import time
+Dims:
+O: observation horizon.
+P: action horizon.
+V: front and wrist views.
+H: image height.
+W: image width.
+C: RGB channels.
+S: state dimensions (8).
+A: action dimensions (7).
+N: episode length including conditioning video.
+F: video frames."""
+
+from pathlib import Path
 
 import h5py
 import numpy as np
 import torch
+from hydra.utils import instantiate
+from torch.utils.data import ConcatDataset
 from torch.utils.data import Dataset
 from torchvision.io import decode_jpeg, encode_jpeg
 
@@ -123,9 +134,16 @@ class RoboMMETask(Dataset):
 
 
 def frames(obs):
-    """Env obs (lists: conditioning video + current at reset, newest frames after a step) -> [{state [S], image [V, H, W, C]}]."""
-    return [{"state": np.concatenate([np_(e), np_(g)]).astype(np.float32), "image": np.stack([np_(fr), np_(wr)]).astype(np.uint8)}
-            for e, g, fr, wr in zip(obs["eef_state_list"], obs["gripper_state_list"], obs["front_rgb_list"], obs["wrist_rgb_list"])]
+    """Env obs -> state/image frames, with joint_state when provided by the environment."""
+    out = []
+    for i, (e, g, fr, wr) in enumerate(zip(obs["eef_state_list"], obs["gripper_state_list"],
+                                           obs["front_rgb_list"], obs["wrist_rgb_list"])):
+        frame = {"state": np.concatenate([np_(e), np_(g)]).astype(np.float32),
+                 "image": np.stack([np_(fr), np_(wr)]).astype(np.uint8)}
+        if "joint_state_list" in obs:
+            frame["state_joint"] = np.concatenate([np_(obs["joint_state_list"][i]), np_(g)[:1]]).astype(np.float32)
+        out.append(frame)
+    return out
 
 
 def to_env(action_A):
@@ -133,70 +151,27 @@ def to_env(action_A):
     return np.concatenate([action_A[:6], [-1.0 if action_A[6] > 0 else 1.0]]).astype(np.float32)
 
 
-def episode(env, policy, cfg, record):
-    """History keeps the frames the window can reach (stride * (O - 1) + 1), seeded at reset with the conditioning
-    video + current frame, so windows match training samples."""
-    O, stride = cfg.data.obs_horizon, cfg.data.task.obs_stride
-    obs, info = env.reset()
-    lang = info["task_goal"][0]
-    policy.reset()
-    history = deque(frames(obs), maxlen=stride * (O - 1) + 1)
-    video_FHWC, infer_s, steps, done = [], 0.0, 0, False
-    while not done:
-        idx_O = np.clip(len(history) - 1 - stride * np.arange(O - 1, -1, -1), 0, None)
-        batch = {k: torch.from_numpy(np.stack([history[i][k] for i in idx_O]))[None].to(policy.device)  # [1, O, ...]
-                 for k in ("state", "image")}  # NOTE: observation cache / eviction acts here
-        start = time.perf_counter()
-        with torch.no_grad():
-            action_PA = policy.predict_action({**batch, "lang": [lang]})[0, :cfg.eval.n_action_steps].cpu().numpy()
-        infer_s += time.perf_counter() - start
-        for action_A in action_PA:
-            obs, _, terminated, truncated, info = env.step(to_env(action_A))
-            steps += 1
-            done = info.get("status") == "error" or bool(terminated) or bool(truncated)
-            if done:
-                break
-            history.extend(frames(obs))
-            if record:
-                video_FHWC.append(np_(obs["front_rgb_list"][-1]))
-    print(f"episode end: status={info.get('status')} steps={steps} {info.get('error_message', '')}", flush=True)
-    return dict(score=float(info.get("status") == "success"), error=float(info.get("status") == "error"),
-                steps=steps, infer_s=infer_s,
-                video_FHWC=np.stack(video_FHWC) if record and video_FHWC else None, policy_stats=policy.episode_stats())
-
-
-def evaluate(policy, cfg, root):
-    """-> {split}/robomme/<task>/mean_score, {split}/robomme/video,
-    {split}/{mean_score,error_rate,mean_steps,control_hz,<policy stats>}.
-    train = RoboMME train-split episodes (the training demos' seeds); test = official test episodes (50 per task)."""
-    from robomme.env_record_wrapper import BenchmarkEnvBuilder
-    was_training = policy.training
-    policy.eval()
-    results = defaultdict(list)  # (split, task) -> [episode]
-    for task in cfg.eval.tasks:
-        for split, n in (("train", cfg.eval.n_train), ("test", cfg.eval.n_test)):
-            builder = BenchmarkEnvBuilder(env_id=task, dataset=split, action_space="ee_pose", gui_render=False,
-                                          max_steps=cfg.eval.max_steps)
-            for i in range(n):
-                env = builder.make_env_for_episode(i)
-                record = cfg.eval.video and not any(results[(split, t)] for t in cfg.eval.tasks)
-                results[(split, task)].append(episode(env, policy, cfg, record))
-                env.close()
-    policy.train(was_training)
-    metrics = {}
-    for split in ("train", "test"):
-        split_eps = [e for (s, _), eps in results.items() if s == split for e in eps]
-        if not split_eps:
+def build_datasets(cfg, root=None):
+    root = Path(root or cfg.data.root)
+    task_names = list(cfg.eval.tasks) or TASKS
+    task = instantiate(cfg.data.task, obs_horizon=cfg.data.obs_horizon,
+                       action_horizon=cfg.data.action_horizon)
+    train, test = [], []
+    for name in task_names:
+        if not cfg.data.sources.get("robomme", False):
             continue
-        for (s, task), eps in results.items():
-            if s == split:
-                metrics[f"{split}/robomme/{task}/mean_score"] = float(np.mean([e["score"] for e in eps]))
-        if split_eps[0]["video_FHWC"] is not None:
-            metrics[f"{split}/robomme/video"] = split_eps[0]["video_FHWC"]
-        metrics[f"{split}/mean_score"] = float(np.mean([e["score"] for e in split_eps]))
-        metrics[f"{split}/error_rate"] = float(np.mean([e["error"] for e in split_eps]))  # env status "error" (IK fail)
-        metrics[f"{split}/mean_steps"] = float(np.mean([e["steps"] for e in split_eps]))
-        metrics[f"{split}/control_hz"] = sum(e["steps"] for e in split_eps) / sum(e["infer_s"] for e in split_eps)
-        for k in split_eps[0]["policy_stats"]:
-            metrics[f"{split}/{k}"] = float(np.mean([e["policy_stats"][k] for e in split_eps]))
-    return metrics
+        path = root / "robomme" / f"{name}.{cfg.data.ext}"
+        demos = RoboMMETask.demos_in(path)
+        n_test = int(round(len(demos) * cfg.data.val_ratio))
+        train_demos = demos[:-n_test] if n_test else demos
+        test_demos = demos[-n_test:] if n_test else []
+        train.append(task(path, train_demos))
+        if test_demos:
+            test.append(task(path, test_demos))
+    return ConcatDataset(train), ConcatDataset(test)
+
+
+def action_stats(dataset, delta=False):
+    tasks = dataset.datasets if isinstance(dataset, ConcatDataset) else [dataset]
+    samples = np.concatenate([task.deltas() if delta else task.actions() for task in tasks])
+    return samples.mean(0), samples.std(0)

@@ -24,7 +24,7 @@ Configure the shared and project environment files on FASRC at `<root>/<user>/.e
 uv run python -m research_infra.sync
 ```
 
-On FASRC, run `bash compute/setup.sh` once from the synced code worktree to install simulator dependencies and prepare shared assets. The current setup script still provisions the LIBERO baseline; RoboMME execution needs its benchmark and policy integration from `train-gan`. Do not edit synced code while jobs are queued.
+On FASRC, run `bash compute/setup.sh` once from the synced code worktree to install RoboMME and link shared data storage. Place converted episodes under `<project>/data/robomme/`. MME-VLA runs start the configured checkpoint server inside the SLURM job. Do not edit synced code while jobs are queued.
 
 ## Experiments
 

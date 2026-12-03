@@ -6,7 +6,7 @@ import math
 import torch
 from torch.utils.data import DataLoader
 
-from src import checkpoint
+from research_infra import checkpoint
 
 
 def lr_factor(t, step):
@@ -45,6 +45,8 @@ def to_device(batch, device):
 
 def train(cfg, policy, train_set, test_set, logger, evaluate):
     """-> final global step. Resumes from run_dir/latest.pt if present."""
+    if cfg.train.epochs == 0:
+        return 0
     path = Path(cfg.run_dir) / "latest.pt"
     optimizer, scheduler = make_optimizer(cfg, policy)
     start_epoch, step = 0, 0

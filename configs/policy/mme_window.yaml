@@ -1,0 +1,16 @@
+# @package _global_
+# MME-VLA last-32-frame server, memory selection configured when starting the server.
+policy:
+  _target_: src.policies.mme_vla.WindowPolicy
+  host: ${oc.env:MME_VLA_WINDOW_HOST,localhost}
+  port: ${oc.env:MME_VLA_WINDOW_PORT,8001}
+  action_horizon: 16
+  server: null  # FASRC.compose supplies the checkpoint server configuration
+
+data:
+  obs_horizon: 32
+  action_horizon: 16
+  task:
+    obs_stride: 1
+eval:
+  n_action_steps: 16

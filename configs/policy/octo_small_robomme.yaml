@@ -8,3 +8,5 @@ defaults:
 
 policy:
   flip: false
+eval:
+  fn: src.training.robomme.evaluate

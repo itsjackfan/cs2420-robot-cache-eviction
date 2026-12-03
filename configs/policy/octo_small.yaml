@@ -9,4 +9,5 @@ data:
   obs_horizon: 1
   action_horizon: 4
 eval:
+  fn: src.rollout.evaluate
   n_action_steps: 4

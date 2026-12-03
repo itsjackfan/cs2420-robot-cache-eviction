@@ -13,7 +13,8 @@ from hydra.utils import instantiate
 from src.config import compose
 from src.data import action_stats, build_datasets
 from src.policies.baseline import NoOpPolicy
-from src.robomme import RoboMMETask, convert, evaluate, motion_start, to_env
+from src.data.robomme import RoboMMETask, convert, motion_start, to_env
+from src.training.robomme import evaluate
 
 H = W = 32
 N, VIDEO = 12, 3  # steps per raw episode; the first VIDEO are conditioning-video frames
@@ -131,7 +132,7 @@ def test_motion_start_skips_opening_idle_run():
 
 
 def test_skip_idle_start_drops_samples_and_labels_before_motion(rcfg, robomme_root, monkeypatch):
-    monkeypatch.setattr("src.robomme.motion_start", lambda action_NA, state_NS: 2)  # first 2 execution steps idle
+    monkeypatch.setattr("src.data.robomme.motion_start", lambda action_NA, state_NS: 2)  # first 2 execution steps idle
     rcfg.data.task.skip_idle_start = True
     rcfg.data.obs_horizon, rcfg.data.action_horizon, rcfg.data.task.obs_stride, rcfg.data.task.action_offset = 3, 3, 1, 2
     train, _ = build_datasets(rcfg, robomme_root)
@@ -234,7 +235,7 @@ def test_robomme_configs_compose():
     for policy in ("octo_small_robomme", "vla_cache_robomme"):
         cfg = compose(["data=robomme", "eval=robomme", f"policy={policy}", "train=octo", "++init_from=/x/latest.pt"])
         assert cfg.data.action_horizon == 4 and cfg.eval.n_action_steps == 4 and cfg.eval.max_steps == 1300
-        assert cfg.data.task.obs_stride == 8 and cfg.policy.flip is False and cfg.eval.fn == "src.robomme.evaluate"
+        assert cfg.data.task.obs_stride == 8 and cfg.policy.flip is False and cfg.eval.fn == "src.training.robomme.evaluate"
     assert compose(["policy=octo_small"]).eval.fn == "src.rollout.evaluate"
 
 
