@@ -1,0 +1,21 @@
+{
+  "out": "/n/netscratch/aseigal_lab/Lab/nathanouyang/rce-mme-last32-bugfix-20261130/outputs/train-gan/mme-last32-cf10-bugfix/BinFill",
+  "task": "BinFill",
+  "split": "test",
+  "episodes": 1,
+  "every": 10,
+  "block": 1,
+  "rollouts": 1,
+  "seed": 7,
+  "max_steps": 1300,
+  "n_action_steps": 16,
+  "server": {
+    "memory_window": 32,
+    "memory_sampling": "last_frames",
+    "temporal_positions": "absolute_frame_index",
+    "action_space": "joint_angle",
+    "upstream_commit": "ac846a9a4aec841e483b1dc5d620dfe426bde853",
+    "checkpoint": "/n/home12/nathanouyang/src/rce-mme-smoke/ckpts/perceptual-framesamp-modul/79999",
+    "adapter_sha256": "49f6d59669169eea280a92af7d6f6b1f304ac46fb5a888336a82c44baee58ff0"
+  }
+}

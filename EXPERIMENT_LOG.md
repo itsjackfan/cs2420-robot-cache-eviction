@@ -84,10 +84,54 @@ PHASES:
     - [x]  Read in dataset from RoboMME
     - In a gold, transformer/history-based rollout on baseline models, collect metrics on which frames or patches are more important via attention scores (cross and self), drop in performance if removed across multiple Monte Carlo trials, grad norm at that particular input
         - 2026-11-21 21:54 `robomme-attr-w4`: determining gradient-based, score-based, and attention score-based attribution across different frames in a multi-frame contextual model as a proof-of-concept for learning contrastively / automatically labelling "important frames"
-        - 2026-11-21 21:54 `robomme-ssl-w4`: taking the last-layer hidden states + gradients per frame and passing them through an encoder to see how the different frames cluster together / if we can learn based on simple InfoNCE/SimCLR-style loss
+            Results: NO significant attribution signal apart from order in the context (frames closer to the context are always significantly higher), low-context window as well
+        - REJECTED 2026-11-21 21:54 `robomme-ssl-w4`: taking the last-layer hidden states + gradients per frame and passing them through an encoder to see how the different frames cluster together / if we can learn based on simple InfoNCE/SimCLR-style loss
+        - 2026-11-22 13:25 `robomme-large-attr`: swap in a large teacher model that has already been trained on RoboMME and use its successful rollouts to attribute attention ~~and grad scores~~ across frames 
+            - 2026-11-22 22:28 `large-attr-margin`: ablate to check rollouts on continuity metrics: attn score deficit and cos similarity between two consecutive frames in the context at one point in the rollout
+                GOAL: identify if margin size has a correlation with task success / importance probability
+            - 2026-11-22 22:43 `frame-importance-learnedmask`: **actually identifying which frame is important**; taking a learned mask on inputs for a particular model's rollouts to identify which frames are important, trained on the standard small Octo model
+            - 2026-11-22 22:43 `frame-importance-loo-simple`: standard loo-style masking per frame; track output difference on each frame to for causality
+            - 2026-11-22 22:43 `frame-importance-loo-mean`: mean-based loo-style outputs per frame; track output difference on each frame to for causality
+            - 2026-11-22 22:43 `frame-importance-loo-blur`: blur-based loo-style outputs per frame; track output difference on each frame to for causality
+            - 2026-11-23 04:51 `frame-importance-teacher-banzhaf`: more robust Banzhaf/random subset of counterfactuals sampling
+            - 2026-11-23 11:02 `teacher-evict-top4` `teacher-evict-rand4`: an ablation to test whether the top 4 memory attention action change will actually be correlated to task success; if this works, also ablate if we can change the k of the top-k group
+                RESULTS: **SUCCESSFUL!** evicting top4 memory frames noticeably causes drop in performance
     - Visually inspect (LLM as a judge) the outputs as a second-layer verification on whether the learned "important" segments are accurate
     - Run labelling pipeline for all long-context demos
     - Augment positive pairs with traditional CV (blurring, colour/saturation shift; NOTE: do NOT modify rotation or perspective especially for wrist and hand cams, as this might change the robot policy's inbuilt biases and mess with the model) + generative techniques and label as fine-tuning input for small diffusion model (more preparation can be done later in phase 2)
+
+- 2026-11-25 10:44 `robomme-attr-rt1x-w15`: eliminate memory module-based inductive biases and weird token-mixing and sampling behaviours that likely biased the model that was caused by the MME-VLA memory modules; run attribution tests on standard windows ONLY with no additional changes
+- 2026-11-25 10:44 `robomme-attr-rt1x-w15-delta`: fix to delta-based prediction to match RT-1-X 
+- 2026-11-25 10:44 `robomme-attr-rt1x-w15-delta-noidle`: fix eliminating idle frames to minimise hold prediction signal
+- 2026-11-25 10:44 `robomme-attr-rt1x-w15-delta-noidle-50k`: 50k on the fix training run
+- 2026-11-28 11:26 `robomme-attr-rt1x-w15-delta-noidle-10k-eval`: 10k eval to check learning rate differences
+- 2026-11-28 11-26 `robomme-attr-rt1x-w15-delta-noidle-10k-eval`: 10k eval to check learning rate differences
+- 2026-11-28 11-26 `robomme-attr-rt1x-w15-delta-noidle-1e-4`: 20k training steps on lower lr to prevent overfitting
+- 2026-11-29 `robomme-causal-frame-attr`: a causal attribution-style workflow referencing the shape-rl project; specifically, each time we try, we should select a random subset of frames. For each of those frames, we should check task success at a context point before and after that frame (we basically substitute frames for tokens)
+
+We should run this ablation across all RoboMME tasks for all 3 models; we should, for now, do 8 rollouts per different frame arrangement per model; we can then aggregate the change in task success and average change in action magnitude as before to prove causality.
+- 2026-11-29  `robomme-causal-frame-attr-smoke-octo-w4`
+ `robomme-causal-frame-attr-smoke-rt1x-w15` `robomme-causal-frame-attr-octo-w4`
+ `robomme-causal-frame-attr-rt1x-w15` `robomme-causal-frame-attr-mme-vla`: frame-causal attribution for all 3 models
+- 2026-11-29 `robomme-causal-frame-attr-mme-vla-attnnorm` `robomme-causal-frame-attr-mme-vla-multi`: more ablations
+
+NOTE: this will be contingent on if image similarity signals anything;
+- 2026-11-22 22:23 `spr`: in accordance with the SPR paper, train an image encoder to contrastively learn and encode the potential next states, only with an adjusted loss that shapes to frame importance / permanence
+
+- 2026-11-30 1:00 `mme-last32-cf10`: last experiment. Test the counterfactual usefulness of frames. BinFill, PickHighlight, VideoUnmask, and ButtonUnmask, every 10 frames we test that frame by masking it in a counterfactual rollout. Uses MME-VLA with rolling last 32 frames (not what it was trained on)
+Preliminary result: lowkey looks like everything fails. Maybe since MME-VLA wasn't trained with this caching 
+STOPPED this experiment after 1hr, everything failed. Found a bug in usage of actions using only the first generated part instead of all 16.
+
+- 2026-11-30 1:47 `mme-framesamp-cf10-smoke`: smoke test for below
+- 2026-11-30 1:59 `mme-framesamp-cf10`: same as `mme-last32-cf10` but with MME-VLA using what it was trained on, FrameSamp strategy. 
+
+- 2026-11-30 2:00 `mme-framesamp-cf10-block5`: same as `mme-framesamp-cf10`, but with 5 frame blocks (using absolute indices) masked. Since maybe masking 1 frame isnt enough since other frames contain the same info, maybe. 
+
+-2026-11-30 3:16 `mme-last32-cf10-bugfix`: fixed bug
+-2026-11-30 3:16 `mme-last32-cf10-block5-bugfix`: fixed bug, for comparison
+-2026-11-30 3:16 `mme-framesamp-cf10-bugfix`: fixed bug
+-2026-11-30 3:16 `mme-framesamp-cf10-block5-bugfix`: fixed bug
+-2026-11-30 08:57 `teacher-evict-sweep`: sweep
 
 
 # NOTES FROM HT

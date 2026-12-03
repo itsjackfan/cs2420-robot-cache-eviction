@@ -1,0 +1,14 @@
+# Paired-continuation frame attribution, no training (src/causal.py). Use with init_from=<checkpoint> eval.tasks=[].
+defaults:
+  - baseline
+  - _self_
+
+loop: src.causal.attribute
+epochs: 0
+task: ???        # one RoboMME task per job (launcher sweep)
+split: train     # RoboMME episode seeds
+episodes: 2      # base rollouts per task
+branches: 2      # branch decisions per episode
+frames: 4        # past window frames removed per branch, one per arm (all if fewer)
+rollouts: 8      # paired continuation seeds per arm
+persist: true    # removed frame stays evicted whenever it is in the window (false: branch decision only)

@@ -1,14 +1,15 @@
 defaults:
-  - policy: noop
   - data: libero
   - eval: libero
-  - train: default
+  - train: baseline
+  - policy: noop    # last: policy yamls may override data/eval/train keys (@package _global_)
   - _self_
 
 exp: ???       # set by launcher: the `## <exp>` heading of the ablation's tag in EXPERIMENT_LOG.md
 name: ???      # set by launcher: <ablation>[_<key>=<val>...]
 run_dir: ???   # set by launcher: <root>/<user>/<project>/<exp>/outputs/<name>
 seed: 0
+# init_from (declared by policy yamls that need it): a run's latest.pt, loaded into the policy (strict=False)
 device: cuda
 git:
   branch: ???

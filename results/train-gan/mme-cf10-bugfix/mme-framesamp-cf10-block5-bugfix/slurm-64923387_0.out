@@ -1,0 +1,36 @@
+src/__init__.py: OK
+src/mme_causal.py: OK
+src/mme_framesamp.py: OK
+src/mme_window.py: OK
+scripts/tmp_train-gan/teacher/serve_framesamp.py: OK
+scripts/tmp_train-gan/teacher/serve_window.py: OK
+scripts/tmp_train-gan/teacher/smoke_framesamp.py: OK
+scripts/tmp_train-gan/teacher/smoke_window.py: OK
+scripts/tmp_train-gan/teacher/real_framesamp_block5.sbatch: OK
+scripts/tmp_train-gan/teacher/window.sbatch: OK
+/tmp/mme-framesamp-64923667.AEYTkl/client-env/lib/python3.11/site-packages/torch/cuda/__init__.py:63: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+BinFill e0 frame 0: 1 -> 1
+BinFill e0 frame 10: 1 -> 1
+BinFill e0 frame 20: 1 -> 1
+BinFill e0 frame 30: 1 -> 1
+BinFill e0 frame 40: 1 -> 1
+BinFill e0 frame 50: 1 -> 1
+BinFill e0 frame 60: 1 -> 1
+BinFill e0 frame 70: 1 -> 1
+BinFill e0 frame 80: 1 -> 1
+BinFill e0 frame 90: 1 -> 1
+BinFill e0 frame 100: 1 -> 1
+BinFill e0 frame 110: 1 -> 1
+BinFill e0 frame 120: 1 -> 1
+BinFill e0 frame 130: 1 -> 1
+BinFill e0 frame 140: 1 -> 1
+BinFill e0 frame 150: 1 -> 1
+BinFill e0 frame 160: 1 -> 1
+BinFill e0 frame 170: 1 -> 1
+BinFill e0 frame 180: 1 -> 1
+BinFill e0 frame 190: 1 -> 1
+BinFill e0 frame 200: 1 -> 1
+BinFill e0 frame 220: 1 -> 1
+BinFill e0 frame 230: 1 -> 1
+BinFill e0 frame 210: 1 -> 1
